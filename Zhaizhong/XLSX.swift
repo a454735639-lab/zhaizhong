@@ -203,7 +203,7 @@ private final class SheetParser: NSObject, XMLParserDelegate {
             text = ""
             cellText = ""
             sawValue = false
-        case "v", "t", "f":
+        case "v", "t":
             text = ""
         default:
             break
@@ -217,8 +217,11 @@ private final class SheetParser: NSObject, XMLParserDelegate {
     func parser(_ p: XMLParser, didEndElement e: String, namespaceURI: String?,
                 qualifiedName q: String?) {
         switch e {
-        case "v", "t":
-            if e == "v" || cellType == "inlineStr" || cellType == "str" {
+        case "v":
+            cellText += text
+            sawValue = true
+        case "t":
+            if cellType == "inlineStr" || cellType == "str" {
                 cellText += text
                 sawValue = true
             }
