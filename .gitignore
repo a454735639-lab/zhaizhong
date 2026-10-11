@@ -1,0 +1,5 @@
+build/
+*.ipa
+Payload/
+DerivedData/
+.DS_Store
