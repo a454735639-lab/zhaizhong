@@ -1,4 +1,7 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+let xlsxType: UTType = UTType(filenameExtension: "xlsx") ?? .data
 
 struct RootView: View {
     var body: some View {
@@ -7,6 +10,8 @@ struct RootView: View {
                 .tabItem { Label("查询", systemImage: "magnifyingglass") }
             RegionStatsView()
                 .tabItem { Label("区域", systemImage: "chart.bar") }
+            DataView()
+                .tabItem { Label("数据", systemImage: "square.and.arrow.up.on.square") }
         }
     }
 }
@@ -17,6 +22,9 @@ struct RecordListView: View {
     @EnvironmentObject var store: Store
     @State private var path: [Record] = []
     @State private var showFilters = false
+    @State private var showShare = false
+    @State private var shareURL: URL?
+    @State private var exportError: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -24,7 +32,7 @@ struct RecordListView: View {
                 if store.results.isEmpty {
                     ContentUnavailableViewCompat(
                         title: "没有匹配记录",
-                        message: store.dataset.records.isEmpty ? "数据文件未加载" : "换个关键词或清除筛选"
+                        message: store.dataset.records.isEmpty ? "数据未加载，请到「数据」页导入" : "换个姓名试试"
                     )
                     .listRowSeparator(.hidden)
                 }
@@ -34,27 +42,54 @@ struct RecordListView: View {
             }
             .listStyle(.plain)
             .navigationTitle("债重查询")
-            .searchable(text: $store.query, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "姓名 / 区域 / 按揭员 / 柜子编号")
+            .searchable(text: $store.query,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "搜索客户姓名")
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showFilters = true
-                    } label: {
-                        Image(systemName: store.isFiltering
-                              ? "line.3.horizontal.decrease.circle.fill"
-                              : "line.3.horizontal.decrease.circle")
-                    }
-                }
                 ToolbarItem(placement: .topBarLeading) {
                     Text("\(store.results.count) / \(store.dataset.records.count)")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            exportCurrent()
+                        } label: {
+                            Label("导出当前结果（\(store.results.count) 条）", systemImage: "square.and.arrow.up")
+                        }
+                        Button {
+                            showFilters = true
+                        } label: {
+                            Label("筛选", systemImage: "line.3.horizontal.decrease.circle")
+                        }
+                    } label: {
+                        Image(systemName: store.isFiltering
+                              ? "line.3.horizontal.decrease.circle.fill"
+                              : "ellipsis.circle")
+                    }
+                }
             }
             .navigationDestination(for: Record.self) { RecordDetailView(record: $0) }
             .sheet(isPresented: $showFilters) { FilterSheet() }
+            .sheet(isPresented: $showShare) {
+                if let u = shareURL { ShareSheet(items: [u]) }
+            }
+            .alert("导出失败", isPresented: .constant(exportError != nil)) {
+                Button("好") { exportError = nil }
+            } message: {
+                Text(exportError ?? "")
+            }
+        }
+    }
+
+    private func exportCurrent() {
+        do {
+            shareURL = try store.exportURL(records: store.results)
+            showShare = true
+        } catch {
+            exportError = error.localizedDescription
         }
     }
 }
@@ -65,9 +100,7 @@ struct RecordRow: View {
     private var filed: Int {
         record.docs.filter { DocCatalog.isFiled($0) && !DocCatalog.isAnomaly($0) }.count
     }
-    private var anomalies: Int {
-        record.docs.filter(DocCatalog.isAnomaly).count
-    }
+    private var anomalies: Int { record.docs.filter(DocCatalog.isAnomaly).count }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -183,7 +216,10 @@ struct FilterSheet: View {
 // MARK: - 详情
 
 struct RecordDetailView: View {
+    @EnvironmentObject var store: Store
     let record: Record
+    @State private var showShare = false
+    @State private var shareURL: URL?
 
     private var basic: [(String, String)] {
         [("序号", record.seq), ("姓名", record.name), ("区域", record.region),
@@ -194,7 +230,6 @@ struct RecordDetailView: View {
             .filter { !$0.1.isEmpty }
     }
 
-    private var filled: [String] { record.docs.filter { DocCatalog.isFiled($0) } }
     private var filedPairs: [DocItem] {
         zip(DocCatalog.names, record.docs)
             .enumerated()
@@ -204,7 +239,6 @@ struct RecordDetailView: View {
     private var emptyNames: [String] {
         zip(DocCatalog.names, record.docs).filter { !DocCatalog.isFiled($0.1) }.map { $0.0 }
     }
-    private var empty: [String] { emptyNames }
 
     var body: some View {
         List {
@@ -219,8 +253,8 @@ struct RecordDetailView: View {
                 }
             }
 
-            Section("已归档材料 · \(filled.count) 项") {
-                if filled.isEmpty { Text("无").foregroundStyle(.secondary) }
+            Section("已归档材料 · \(filedPairs.count) 项") {
+                if filedPairs.isEmpty { Text("无").foregroundStyle(.secondary) }
                 ForEach(filedPairs) { item in
                     HStack {
                         Text(item.name).font(.subheadline)
@@ -231,15 +265,172 @@ struct RecordDetailView: View {
                 }
             }
 
-            Section("未归档 · \(empty.count) 项") {
-                if empty.isEmpty { Text("无").foregroundStyle(.secondary) }
-                ForEach(empty, id: \.self) { n in
+            Section("未归档 · \(emptyNames.count) 项") {
+                if emptyNames.isEmpty { Text("无").foregroundStyle(.secondary) }
+                ForEach(emptyNames, id: \.self) { n in
                     Text(n).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
         .navigationTitle(record.name.isEmpty ? "记录" : record.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    shareURL = try? store.exportURL(records: [record])
+                    showShare = shareURL != nil
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+            }
+        }
+        .sheet(isPresented: $showShare) {
+            if let u = shareURL { ShareSheet(items: [u]) }
+        }
+    }
+}
+
+// MARK: - 数据管理
+
+struct DataView: View {
+    @EnvironmentObject var store: Store
+    @State private var showImporter = false
+    @State private var showShare = false
+    @State private var shareURL: URL?
+    @State private var alertTitle = ""
+    @State private var alertMsg: String?
+    @State private var confirmReset = false
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("当前数据") {
+                    row("记录条数", "\(store.dataset.records.count)")
+                    row("数据来源", store.dataset.source.isEmpty ? "内置" : store.dataset.source)
+                    row("更新时间", store.dataset.generatedAt.isEmpty ? "—" : store.dataset.generatedAt)
+                    row("状态", store.isCustomData ? "已导入自定义数据" : "使用 App 内置数据")
+                }
+
+                Section {
+                    Button {
+                        showImporter = true
+                    } label: {
+                        Label("导入 Excel（.xlsx）", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(busy)
+
+                    Button {
+                        do {
+                            shareURL = try store.exportURL(records: store.dataset.records)
+                            showShare = true
+                        } catch {
+                            alertTitle = "导出失败"
+                            alertMsg = error.localizedDescription
+                        }
+                    } label: {
+                        Label("导出全部（\(store.dataset.records.count) 条）", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(store.dataset.records.isEmpty)
+                } header: {
+                    Text("导入 / 导出")
+                } footer: {
+                    Text("导入会替换当前数据，只保留 App 内的副本，原 Excel 不受影响。导出为 .xlsx，可通过微信 / 文件 App / 邮件保存。")
+                }
+
+                if store.isCustomData {
+                    Section {
+                        Button(role: .destructive) {
+                            confirmReset = true
+                        } label: {
+                            Label("恢复内置数据", systemImage: "arrow.counterclockwise")
+                        }
+                    }
+                }
+
+                Section("说明") {
+                    Text("• 搜索只匹配客户姓名\n• 筛选可按在库状态、区域、材料异常\n• 数据全部离线，不联网、不上传")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("数据")
+            .fileImporter(isPresented: $showImporter,
+                          allowedContentTypes: [xlsxType, .spreadsheet, .data],
+                          allowsMultipleSelection: false) { result in
+                handleImport(result)
+            }
+            .sheet(isPresented: $showShare) {
+                if let u = shareURL { ShareSheet(items: [u]) }
+            }
+            .alert(alertTitle, isPresented: .constant(alertMsg != nil)) {
+                Button("好") { alertMsg = nil }
+            } message: {
+                Text(alertMsg ?? "")
+            }
+            .confirmationDialog("恢复内置数据？", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("恢复", role: .destructive) { store.resetToBundled() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("导入的数据将被删除，回到 App 自带的初始数据。")
+            }
+            .overlay {
+                if busy {
+                    ZStack {
+                        Color.black.opacity(0.15).ignoresSafeArea()
+                        ProgressView("正在解析表格…")
+                            .padding(20)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ k: String, _ v: String) -> some View {
+        HStack {
+            Text(k).foregroundStyle(.secondary)
+            Spacer()
+            Text(v).multilineTextAlignment(.trailing).font(.subheadline)
+        }
+        .font(.subheadline)
+    }
+
+    private func handleImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let e):
+            alertTitle = "导入失败"
+            alertMsg = e.localizedDescription
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            let name = url.lastPathComponent
+            busy = true
+            DispatchQueue.global(qos: .userInitiated).async {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let r = try ImportParser.parse(url: url)
+                    DispatchQueue.main.async {
+                        busy = false
+                        do {
+                            try store.apply(r, sourceName: name)
+                            var m = "工作表：\(r.sheetName)\n记录：\(r.records.count) 条"
+                            if !r.warnings.isEmpty { m += "\n" + r.warnings.joined(separator: "\n") }
+                            alertTitle = "导入成功"
+                            alertMsg = m
+                        } catch {
+                            alertTitle = "导入失败"
+                            alertMsg = error.localizedDescription
+                        }
+                    }
+                } catch {
+                    DispatchQueue.main.async {
+                        busy = false
+                        alertTitle = "导入失败"
+                        alertMsg = error.localizedDescription
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -293,13 +484,23 @@ struct RegionStatsView: View {
                     }
                 }
                 Section {
-                    Text("数据源：\(store.dataset.source)\n导出时间：\(store.dataset.generatedAt)")
+                    Text("数据源：\(store.dataset.source)\n更新时间：\(store.dataset.generatedAt)")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("区域统计")
         }
     }
+}
+
+// MARK: - 系统分享
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - iOS 16 兼容

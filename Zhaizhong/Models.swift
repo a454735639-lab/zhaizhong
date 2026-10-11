@@ -15,12 +15,18 @@ struct Record: Identifiable, Hashable {
     let settleDate: String     // 结清日期
     let hasSlash: String
     let missingFlag: String
-    let haystack: String
 
-    func matches(_ q: String) -> Bool {
+    /// 还原成 38 列行，用于导出
+    var row: [String] {
+        [seq, name, region, agent, regionHead, stockStatus, intakeDate, fileStatus]
+            + docs + [cabinet, settleDate, hasSlash, missingFlag]
+    }
+
+    /// 只按姓名检索（含拼音无关的子串匹配）
+    func matchesName(_ q: String) -> Bool {
         let k = q.trimmingCharacters(in: .whitespaces)
         if k.isEmpty { return true }
-        return haystack.contains(k.lowercased())
+        return name.lowercased().contains(k.lowercased())
     }
 
     static func == (l: Record, r: Record) -> Bool { l.id == r.id }
@@ -28,7 +34,6 @@ struct Record: Identifiable, Hashable {
 }
 
 enum DocCatalog {
-    /// 材料清单（列 9…34，共 26 项中的前 22 项为签署材料，后 4 项为附加材料）
     static let names: [String] = [
         "借据（3份）", "借款合同（3份）", "本次贷款费用明细表（1份）", "养护须知（1份）",
         "授权付款委托书（4份）", "委托担保协议书（2份）", "贷款用途与还款方式责任须知（4份）",
@@ -38,53 +43,72 @@ enum DocCatalog {
         "债权转让协议", "准入申请表", "告知书", "保证书", "借款协议",
     ]
 
-    /// 判断该格是否算「已归档」
-    static func isFiled(_ v: String) -> Bool {
-        !v.isEmpty && v != "/"
-    }
+    static func isFiled(_ v: String) -> Bool { !v.isEmpty && v != "/" }
 
-    /// 异常标记（漏签/未按手印/签错等）
     static func isAnomaly(_ v: String) -> Bool {
         v.contains("漏") || v.contains("未按") || v.contains("错") || v.contains("未签")
     }
 }
 
 struct Dataset {
-    let headers: [String]
-    let records: [Record]
-    let generatedAt: String
-    let source: String
+    var headers: [String]
+    var records: [Record]
+    var generatedAt: String
+    var source: String
 
     static let empty = Dataset(headers: [], records: [], generatedAt: "", source: "")
 
-    static func load() -> Dataset {
-        guard let url = Bundle.main.url(forResource: "records", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rows = root["rows"] as? [[String]] else {
+    /// 内置数据（bundle）
+    static func loadBundled() -> Dataset {
+        guard let url = Bundle.main.url(forResource: "records", withExtension: "json") else {
             return .empty
         }
+        return loadJSON(url) ?? .empty
+    }
+
+    /// 用户导入的数据（Documents），不存在则回退内置
+    static func loadEffective() -> Dataset {
+        if let d = loadJSON(Self.userURL) { return d }
+        return loadBundled()
+    }
+
+    static var userURL: URL {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return dir.appendingPathComponent("records.json")
+    }
+
+    static func loadJSON(_ url: URL) -> Dataset? {
+        guard let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = root["rows"] as? [[String]] else { return nil }
         let headers = (root["headers"] as? [String]) ?? []
         var out: [Record] = []
         out.reserveCapacity(rows.count)
         for (i, r) in rows.enumerated() {
             func at(_ n: Int) -> String { n < r.count ? r[n] : "" }
-            let docs = (8...33).map { at($0) }
-            let rec = Record(
+            out.append(Record(
                 id: i,
                 seq: at(0), name: at(1), region: at(2), agent: at(3),
                 regionHead: at(4), stockStatus: at(5), intakeDate: at(6),
-                fileStatus: at(7), docs: docs, cabinet: at(34),
-                settleDate: at(35), hasSlash: at(36), missingFlag: at(37),
-                haystack: r.joined(separator: "\u{1}").lowercased()
-            )
-            out.append(rec)
+                fileStatus: at(7), docs: (8...33).map { at($0) }, cabinet: at(34),
+                settleDate: at(35), hasSlash: at(36), missingFlag: at(37)
+            ))
         }
         return Dataset(
-            headers: headers,
-            records: out,
+            headers: headers, records: out,
             generatedAt: (root["generatedAt"] as? String) ?? "",
             source: (root["source"] as? String) ?? ""
         )
+    }
+
+    func save(to url: URL) throws {
+        let payload: [String: Any] = [
+            "generatedAt": generatedAt,
+            "source": source,
+            "headers": headers,
+            "rows": records.map(\.row),
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload, options: [])
+        try data.write(to: url, options: .atomic)
     }
 }
