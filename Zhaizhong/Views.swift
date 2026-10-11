@@ -299,6 +299,8 @@ struct DataView: View {
     @State private var shareURL: URL?
     @State private var alertTitle = ""
     @State private var alertMsg: String?
+    @State private var status = ""
+    @State private var statusOK = true
     @State private var confirmReset = false
     @State private var busy = false
 
@@ -310,6 +312,11 @@ struct DataView: View {
                     row("数据来源", store.dataset.source.isEmpty ? "内置" : store.dataset.source)
                     row("更新时间", store.dataset.generatedAt.isEmpty ? "—" : store.dataset.generatedAt)
                     row("状态", store.isCustomData ? "已导入自定义数据" : "使用 App 内置数据")
+                    if !status.isEmpty {
+                        Text(status)
+                            .font(.footnote)
+                            .foregroundStyle(statusOK ? .green : .red)
+                    }
                 }
 
                 Section {
@@ -319,6 +326,20 @@ struct DataView: View {
                         Label("导入 Excel（.xlsx）", systemImage: "square.and.arrow.down")
                     }
                     .disabled(busy)
+
+                    Button {
+                        importFromDocumentsFolder()
+                    } label: {
+                        Label("从「文件」App 的 App 文件夹导入", systemImage: "folder")
+                    }
+                    .disabled(busy)
+
+                    if busy {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在解析…").foregroundStyle(.secondary)
+                        }
+                    }
 
                     Button {
                         do {
@@ -362,8 +383,11 @@ struct DataView: View {
             .sheet(isPresented: $showShare) {
                 if let u = shareURL { ShareSheet(items: [u]) }
             }
-            .alert(alertTitle, isPresented: .constant(alertMsg != nil)) {
-                Button("好") { alertMsg = nil }
+            .alert(alertTitle, isPresented: Binding(
+                get: { alertMsg != nil },
+                set: { if !$0 { alertMsg = nil } }
+            )) {
+                Button("好", role: .cancel) { alertMsg = nil }
             } message: {
                 Text(alertMsg ?? "")
             }
@@ -400,34 +424,102 @@ struct DataView: View {
         case .failure(let e):
             alertTitle = "导入失败"
             alertMsg = e.localizedDescription
+            status = "导入失败：" + e.localizedDescription
+            statusOK = false
         case .success(let urls):
             guard let url = urls.first else { return }
             let name = url.lastPathComponent
+
+            // 安全作用域 URL 只在回调返回前有效，必须同步拷进沙盒再上后台线程
+            let scoped = url.startAccessingSecurityScopedResource()
+            let tmp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("import-\(UUID().uuidString).xlsx")
+            var src = url
+            var copied = false
+            if (try? FileManager.default.copyItem(at: url, to: tmp)) != nil {
+                src = tmp
+                copied = true
+            }
+            if scoped { url.stopAccessingSecurityScopedResource() }
+
             busy = true
             DispatchQueue.global(qos: .userInitiated).async {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let r = try ImportParser.parse(url: url)
-                    DispatchQueue.main.async {
-                        busy = false
+                let outcome = Result { try ImportParser.parse(url: src) }
+                DispatchQueue.main.async {
+                    busy = false
+                    if copied { try? FileManager.default.removeItem(at: src) }
+                    switch outcome {
+                    case .success(let r):
                         do {
                             try store.apply(r, sourceName: name)
                             var m = "工作表：\(r.sheetName)\n记录：\(r.records.count) 条"
                             if !r.warnings.isEmpty { m += "\n" + r.warnings.joined(separator: "\n") }
                             alertTitle = "导入成功"
                             alertMsg = m
+                            status = "已导入 \(r.records.count) 条"
+                            statusOK = true
                         } catch {
                             alertTitle = "导入失败"
                             alertMsg = error.localizedDescription
+                            status = "落地失败：" + error.localizedDescription
+                            statusOK = false
                         }
+                    case .failure(let e):
+                        alertTitle = "导入失败"
+                        alertMsg = e.localizedDescription
+                        status = "解析失败：" + e.localizedDescription
+                        statusOK = false
                     }
-                } catch {
-                    DispatchQueue.main.async {
-                        busy = false
+                }
+            }
+        }
+    }
+
+    /// 兜底通道：用户把 .xlsx 放进「文件」App → 我的 iPhone → 债重查询，直接扫这个目录。
+    /// 不依赖文件选择器，用来排查选择器无响应的问题。
+    private func importFromDocumentsFolder() {
+        let fm = FileManager.default
+        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let files = (try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        let xlsx = files
+            .filter { $0.pathExtension.lowercased() == "xlsx" && !$0.lastPathComponent.hasPrefix("~$") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        guard let url = xlsx.last else {
+            status = "App 文件夹里没有 .xlsx，请先用「文件」App 拷进来"
+            statusOK = false
+            alertTitle = "未找到文件"
+            alertMsg = "「文件」App → 我的 iPhone → 债重查询，把 Excel 放进去再点这个按钮。\n或者用上面的「选择文件」。"
+            return
+        }
+
+        busy = true
+        let name = url.lastPathComponent
+        DispatchQueue.global(qos: .userInitiated).async {
+            let outcome = Result { try ImportParser.parse(url: url) }
+            DispatchQueue.main.async {
+                busy = false
+                switch outcome {
+                case .success(let r):
+                    do {
+                        try store.apply(r, sourceName: name)
+                        var m = "工作表：\(r.sheetName)\n记录：\(r.records.count) 条"
+                        if !r.warnings.isEmpty { m += "\n" + r.warnings.joined(separator: "\n") }
+                        alertTitle = "导入成功"
+                        alertMsg = m
+                        status = "已导入 \(r.records.count) 条"
+                        statusOK = true
+                    } catch {
                         alertTitle = "导入失败"
                         alertMsg = error.localizedDescription
+                        status = "落地失败：" + error.localizedDescription
+                        statusOK = false
                     }
+                case .failure(let e):
+                    alertTitle = "导入失败"
+                    alertMsg = error.localizedDescription
+                    status = "解析失败：" + error.localizedDescription
+                    statusOK = false
                 }
             }
         }
