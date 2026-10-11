@@ -422,10 +422,7 @@ struct DataView: View {
     private func handleImport(_ result: Result<[URL], Error>) {
         switch result {
         case .failure(let e):
-            alertTitle = "导入失败"
-            alertMsg = e.localizedDescription
-            status = "导入失败：" + e.localizedDescription
-            statusOK = false
+            fail("导入失败", e.localizedDescription)
         case .success(let urls):
             guard let url = urls.first else { return }
             let name = url.lastPathComponent
@@ -442,36 +439,7 @@ struct DataView: View {
             }
             if scoped { url.stopAccessingSecurityScopedResource() }
 
-            busy = true
-            DispatchQueue.global(qos: .userInitiated).async {
-                let outcome = Result { try ImportParser.parse(url: src) }
-                DispatchQueue.main.async {
-                    busy = false
-                    if copied { try? FileManager.default.removeItem(at: src) }
-                    switch outcome {
-                    case .success(let r):
-                        do {
-                            try store.apply(r, sourceName: name)
-                            var m = "工作表：\(r.sheetName)\n记录：\(r.records.count) 条"
-                            if !r.warnings.isEmpty { m += "\n" + r.warnings.joined(separator: "\n") }
-                            alertTitle = "导入成功"
-                            alertMsg = m
-                            status = "已导入 \(r.records.count) 条"
-                            statusOK = true
-                        } catch {
-                            alertTitle = "导入失败"
-                            alertMsg = error.localizedDescription
-                            status = "落地失败：" + error.localizedDescription
-                            statusOK = false
-                        }
-                    case .failure(let e):
-                        alertTitle = "导入失败"
-                        alertMsg = e.localizedDescription
-                        status = "解析失败：" + e.localizedDescription
-                        statusOK = false
-                    }
-                }
-            }
+            runImport(src: src, name: name, cleanup: copied ? src : nil)
         }
     }
 
@@ -486,20 +454,29 @@ struct DataView: View {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
 
         guard let url = xlsx.last else {
-            status = "App 文件夹里没有 .xlsx，请先用「文件」App 拷进来"
-            statusOK = false
-            alertTitle = "未找到文件"
-            alertMsg = "「文件」App → 我的 iPhone → 债重查询，把 Excel 放进去再点这个按钮。\n或者用上面的「选择文件」。"
+            fail("未找到文件", "「文件」App → 我的 iPhone → 债重查询，把 Excel 放进去再点这个按钮。\n或者用上面的「选择文件」。")
             return
         }
+        runImport(src: url, name: url.lastPathComponent, cleanup: nil)
+    }
 
+    private func fail(_ title: String, _ msg: String) {
+        alertTitle = title
+        alertMsg = msg
+        status = title + "：" + msg
+        statusOK = false
+    }
+
+    private func runImport(src: URL, name: String, cleanup: URL?) {
         busy = true
-        let name = url.lastPathComponent
         DispatchQueue.global(qos: .userInitiated).async {
-            let outcome = Result { try ImportParser.parse(url: url) }
+            let outcome = Result { try ImportParser.parse(url: src) }
             DispatchQueue.main.async {
                 busy = false
+                if let c = cleanup { try? FileManager.default.removeItem(at: c) }
                 switch outcome {
+                case .failure(let e):
+                    fail("导入失败", e.localizedDescription)
                 case .success(let r):
                     do {
                         try store.apply(r, sourceName: name)
@@ -510,16 +487,8 @@ struct DataView: View {
                         status = "已导入 \(r.records.count) 条"
                         statusOK = true
                     } catch {
-                        alertTitle = "导入失败"
-                        alertMsg = error.localizedDescription
-                        status = "落地失败：" + error.localizedDescription
-                        statusOK = false
+                        fail("落地失败", error.localizedDescription)
                     }
-                case .failure(let e):
-                    alertTitle = "导入失败"
-                    alertMsg = error.localizedDescription
-                    status = "解析失败：" + error.localizedDescription
-                    statusOK = false
                 }
             }
         }
