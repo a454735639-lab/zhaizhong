@@ -25,7 +25,11 @@ enum ImportParser {
     private static let bad = ["#N/A", "#VALUE!", "#REF!", "#DIV/0!", "#NAME?", "None", "null"]
 
     static func parse(url: URL) throws -> Result {
-        let sheet = try XLSX.read(url: url, sheet: nil)
+        try parse(data: try Data(contentsOf: url))
+    }
+
+    static func parse(data: Data) throws -> Result {
+        let sheet = try XLSX.read(data: data, sheet: nil)
         let rows = sheet.rows
         guard !rows.isEmpty else {
             return Result(records: [], headers: [], sheetName: sheet.name,

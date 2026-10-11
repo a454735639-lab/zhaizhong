@@ -10,7 +10,11 @@ enum XLSX {
 
     /// 读取指定工作表；name 为 nil 时取第一个。
     static func read(url: URL, sheet wanted: String?) throws -> Sheet {
-        let zip = try ZipReader(data: try Data(contentsOf: url))
+        try read(data: try Data(contentsOf: url), sheet: wanted)
+    }
+
+    static func read(data: Data, sheet wanted: String?) throws -> Sheet {
+        let zip = try ZipReader(data: data)
 
         let shared = try sharedStrings(zip)
         let sheets = try workbookSheets(zip)
@@ -32,7 +36,11 @@ enum XLSX {
     }
 
     static func sheetNames(url: URL) throws -> [String] {
-        try workbookSheets(try ZipReader(data: try Data(contentsOf: url))).map(\.name)
+        try sheetNames(data: try Data(contentsOf: url))
+    }
+
+    static func sheetNames(data: Data) throws -> [String] {
+        try workbookSheets(try ZipReader(data: data)).map(\.name)
     }
 
     // MARK: - workbook

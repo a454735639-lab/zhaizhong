@@ -76,8 +76,11 @@ struct RecordListView: View {
             .sheet(isPresented: $showShare) {
                 if let u = shareURL { ShareSheet(items: [u]) }
             }
-            .alert("导出失败", isPresented: .constant(exportError != nil)) {
-                Button("好") { exportError = nil }
+            .alert("导出失败", isPresented: Binding(
+                get: { exportError != nil },
+                set: { if !$0 { exportError = nil } }
+            )) {
+                Button("好", role: .cancel) { exportError = nil }
             } message: {
                 Text(exportError ?? "")
             }
@@ -297,12 +300,10 @@ struct DataView: View {
     @State private var showImporter = false
     @State private var showShare = false
     @State private var shareURL: URL?
-    @State private var alertTitle = ""
     @State private var alertMsg: String?
-    @State private var status = ""
-    @State private var statusOK = true
     @State private var confirmReset = false
     @State private var busy = false
+    @State private var log: [String] = []
 
     var body: some View {
         NavigationStack {
@@ -311,25 +312,15 @@ struct DataView: View {
                     row("记录条数", "\(store.dataset.records.count)")
                     row("数据来源", store.dataset.source.isEmpty ? "内置" : store.dataset.source)
                     row("更新时间", store.dataset.generatedAt.isEmpty ? "—" : store.dataset.generatedAt)
-                    row("状态", store.isCustomData ? "已导入自定义数据" : "使用 App 内置数据")
-                    if !status.isEmpty {
-                        Text(status)
-                            .font(.footnote)
-                            .foregroundStyle(statusOK ? .green : .red)
-                    }
                 }
 
                 Section {
-                    Button {
-                        showImporter = true
-                    } label: {
+                    Button { showImporter = true } label: {
                         Label("导入 Excel（.xlsx）", systemImage: "square.and.arrow.down")
                     }
                     .disabled(busy)
 
-                    Button {
-                        importFromDocumentsFolder()
-                    } label: {
+                    Button { importFromDocumentsFolder() } label: {
                         Label("从「文件」App 的 App 文件夹导入", systemImage: "folder")
                     }
                     .disabled(busy)
@@ -340,33 +331,46 @@ struct DataView: View {
                             Text("正在解析…").foregroundStyle(.secondary)
                         }
                     }
+                } header: {
+                    Text("导入")
+                } footer: {
+                    Text("导入会替换当前数据，原 Excel 不受影响。失败时看下面的诊断日志。")
+                }
 
+                Section {
+                    Button { runSelfTest() } label: {
+                        Label("运行诊断", systemImage: "stethoscope")
+                    }
+                    .disabled(busy)
+
+                    ForEach(Array(log.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.caption)
+                            .textSelection(.enabled)
+                            .foregroundStyle(color(for: line))
+                    }
+                } header: {
+                    Text("诊断")
+                }
+
+                Section {
                     Button {
                         do {
                             shareURL = try store.exportURL(records: store.dataset.records)
                             showShare = true
                         } catch {
-                            alertTitle = "导出失败"
-                            alertMsg = error.localizedDescription
+                            notify("导出失败：" + error.localizedDescription)
                         }
                     } label: {
                         Label("导出全部（\(store.dataset.records.count) 条）", systemImage: "square.and.arrow.up")
                     }
                     .disabled(store.dataset.records.isEmpty)
-                } header: {
-                    Text("导入 / 导出")
-                } footer: {
-                    Text("导入会替换当前数据，只保留 App 内的副本，原 Excel 不受影响。导出为 .xlsx，可通过微信 / 文件 App / 邮件保存。")
-                }
 
-                if store.isCustomData {
-                    Section {
-                        Button(role: .destructive) {
-                            confirmReset = true
-                        } label: {
-                            Label("恢复内置数据", systemImage: "arrow.counterclockwise")
-                        }
+                    Button(role: .destructive) { confirmReset = true } label: {
+                        Label("恢复内置数据", systemImage: "arrow.counterclockwise")
                     }
+                } header: {
+                    Text("导出 / 重置")
                 }
 
                 Section("说明") {
@@ -383,7 +387,7 @@ struct DataView: View {
             .sheet(isPresented: $showShare) {
                 if let u = shareURL { ShareSheet(items: [u]) }
             }
-            .alert(alertTitle, isPresented: Binding(
+            .alert("导入", isPresented: Binding(
                 get: { alertMsg != nil },
                 set: { if !$0 { alertMsg = nil } }
             )) {
@@ -397,17 +401,23 @@ struct DataView: View {
             } message: {
                 Text("导入的数据将被删除，回到 App 自带的初始数据。")
             }
-            .overlay {
-                if busy {
-                    ZStack {
-                        Color.black.opacity(0.15).ignoresSafeArea()
-                        ProgressView("正在解析表格…")
-                            .padding(20)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-                    }
-                }
-            }
         }
+    }
+
+    private func color(for line: String) -> Color {
+        if line.hasPrefix("✗") { return .red }
+        if line.hasPrefix("✓") { return .green }
+        return .secondary
+    }
+
+    private func note(_ line: String) {
+        log.insert(line, at: 0)
+        if log.count > 60 { log.removeLast(log.count - 60) }
+    }
+
+    /// 弹窗延后一点，避免和文件选择器收起动画抢同一帧
+    private func notify(_ msg: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { alertMsg = msg }
     }
 
     private func row(_ k: String, _ v: String) -> some View {
@@ -419,78 +429,135 @@ struct DataView: View {
         .font(.subheadline)
     }
 
+    // MARK: 导入
+
     private func handleImport(_ result: Result<[URL], Error>) {
+        note("· 选择器已回调")
         switch result {
         case .failure(let e):
-            fail("导入失败", e.localizedDescription)
+            note("✗ 选择器报错：\(e.localizedDescription)")
+            notify("导入失败：" + e.localizedDescription)
         case .success(let urls):
-            guard let url = urls.first else { return }
-            let name = url.lastPathComponent
-
-            // 安全作用域 URL 只在回调返回前有效，必须同步拷进沙盒再上后台线程
-            let scoped = url.startAccessingSecurityScopedResource()
-            let tmp = FileManager.default.temporaryDirectory
-                .appendingPathComponent("import-\(UUID().uuidString).xlsx")
-            var src = url
-            var copied = false
-            if (try? FileManager.default.copyItem(at: url, to: tmp)) != nil {
-                src = tmp
-                copied = true
+            guard let url = urls.first else {
+                note("✗ 选择器没有返回文件")
+                return
             }
-            if scoped { url.stopAccessingSecurityScopedResource() }
-
-            runImport(src: src, name: name, cleanup: copied ? src : nil)
+            let name = url.lastPathComponent
+            // 安全作用域 URL 只在回调内有效：这里同步把整个文件读进内存，再交给后台解析
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                note("✓ 读取 \(name) \(data.count) 字节")
+                runImport(data: data, name: name)
+            } catch {
+                note("✗ 读取失败：\(error.localizedDescription)")
+                notify("读取文件失败：" + error.localizedDescription)
+            }
         }
     }
 
-    /// 兜底通道：用户把 .xlsx 放进「文件」App → 我的 iPhone → 债重查询，直接扫这个目录。
-    /// 不依赖文件选择器，用来排查选择器无响应的问题。
+    /// 兜底通道：把 .xlsx 放进「文件」App → 我的 iPhone → 债重查询，直接扫这个目录。
     private func importFromDocumentsFolder() {
         let fm = FileManager.default
-        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let files = (try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            note("✗ 取不到 Documents 目录")
+            notify("取不到 App 的 Documents 目录")
+            return
+        }
+        let files = (try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil)) ?? []
         let xlsx = files
             .filter { $0.pathExtension.lowercased() == "xlsx" && !$0.lastPathComponent.hasPrefix("~$") }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
 
         guard let url = xlsx.last else {
-            fail("未找到文件", "「文件」App → 我的 iPhone → 债重查询，把 Excel 放进去再点这个按钮。\n或者用上面的「选择文件」。")
+            note("· Documents 内 \(files.count) 个文件，没有 .xlsx")
+            notify("App 文件夹里没有 .xlsx。\n把 Excel 放进「文件」App → 我的 iPhone → 债重查询，再点这里。")
             return
         }
-        runImport(src: url, name: url.lastPathComponent, cleanup: nil)
+        do {
+            let data = try Data(contentsOf: url)
+            note("✓ 读取 \(url.lastPathComponent) \(data.count) 字节")
+            runImport(data: data, name: url.lastPathComponent)
+        } catch {
+            note("✗ 读取失败：\(error.localizedDescription)")
+            notify("读取文件失败：" + error.localizedDescription)
+        }
     }
 
-    private func fail(_ title: String, _ msg: String) {
-        alertTitle = title
-        alertMsg = msg
-        status = title + "：" + msg
-        statusOK = false
-    }
-
-    private func runImport(src: URL, name: String, cleanup: URL?) {
+    private func runImport(data: Data, name: String) {
         busy = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let outcome = Result { try ImportParser.parse(url: src) }
+            let outcome = Result { try ImportParser.parse(data: data) }
             DispatchQueue.main.async {
                 busy = false
-                if let c = cleanup { try? FileManager.default.removeItem(at: c) }
                 switch outcome {
                 case .failure(let e):
-                    fail("导入失败", e.localizedDescription)
+                    note("✗ 解析失败：\(e.localizedDescription)")
+                    notify("解析失败：" + e.localizedDescription)
                 case .success(let r):
                     do {
                         try store.apply(r, sourceName: name)
-                        var m = "工作表：\(r.sheetName)\n记录：\(r.records.count) 条"
-                        if !r.warnings.isEmpty { m += "\n" + r.warnings.joined(separator: "\n") }
-                        alertTitle = "导入成功"
-                        alertMsg = m
-                        status = "已导入 \(r.records.count) 条"
-                        statusOK = true
+                        var m = "✓ 导入成功 \(r.records.count) 条（工作表：\(r.sheetName)）"
+                        if !r.warnings.isEmpty { m += " ⚠︎ " + r.warnings.joined(separator: "；") }
+                        note(m)
                     } catch {
-                        fail("落地失败", error.localizedDescription)
+                        note("✗ 保存失败：\(error.localizedDescription)")
+                        notify("保存失败：" + error.localizedDescription)
                     }
                 }
             }
+        }
+    }
+
+    // MARK: 诊断
+
+    private func runSelfTest() {
+        log = []
+        note("— 诊断 " + Store.stamp() + " —")
+        let fm = FileManager.default
+
+        if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let files = (try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            note("Documents：\(docs.path)")
+            note("· 目录内 \(files.count) 个文件")
+            for f in files.prefix(20) {
+                let sz = (try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
+                note("  · \(f.lastPathComponent) \(sz)B")
+            }
+        } else {
+            note("✗ 取不到 Documents 目录")
+        }
+
+        if let u = Bundle.main.url(forResource: "records", withExtension: "json") {
+            let n = Dataset.loadJSON(u)?.records.count ?? -1
+            note(n > 0 ? "✓ 内置数据 \(n) 条" : "✗ 内置 records.json 读不出记录")
+        } else {
+            note("✗ bundle 里没有 records.json")
+        }
+
+        var probe: URL?
+        if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let files = (try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil)) ?? []
+            probe = files
+                .filter { $0.pathExtension.lowercased() == "xlsx" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                .last
+        }
+        guard let p = probe else {
+            note("· Documents 里没有 .xlsx，跳过解析自检")
+            return
+        }
+        do {
+            let d = try Data(contentsOf: p)
+            note("✓ 读取 \(p.lastPathComponent) \(d.count) 字节")
+            let names = try XLSX.sheetNames(data: d)
+            note("· 工作表 \(names.count) 个：" + names.prefix(5).joined(separator: " / "))
+            let r = try ImportParser.parse(data: d)
+            note("✓ 解析 \(r.sheetName)：\(r.records.count) 条"
+                 + (r.warnings.isEmpty ? "" : " ⚠︎ " + r.warnings.joined(separator: "；")))
+        } catch {
+            note("✗ 解析自检失败：\(error.localizedDescription)")
         }
     }
 }
