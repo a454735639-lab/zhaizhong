@@ -57,7 +57,11 @@ enum ImportParser {
             r[35] = asDate(r[35])
 
             if r.allSatisfy({ $0.isEmpty }) { continue }
-            if r[1].isEmpty && r[2].isEmpty && r[5].isEmpty { skipped += 1; continue }
+            // 只丢掉连序号/柜子都没有的空壳行
+            if r[1].isEmpty && r[2].isEmpty && r[5].isEmpty && r[34].isEmpty && r[0].isEmpty {
+                skipped += 1
+                continue
+            }
 
             if r[0].isEmpty {
                 seq += 1
