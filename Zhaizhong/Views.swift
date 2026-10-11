@@ -104,6 +104,12 @@ struct RecordRow: View {
     }
 }
 
+struct DocItem: Identifiable {
+    let id: Int
+    let name: String
+    let value: String
+}
+
 struct StatusBadge: View {
     let text: String
     private var color: Color {
@@ -189,12 +195,16 @@ struct RecordDetailView: View {
     }
 
     private var filled: [String] { record.docs.filter { DocCatalog.isFiled($0) } }
-    private var filedPairs: [(String, String)] {
-        Array(zip(DocCatalog.names, record.docs)).filter { DocCatalog.isFiled($0.1) }
+    private var filedPairs: [DocItem] {
+        zip(DocCatalog.names, record.docs)
+            .enumerated()
+            .filter { DocCatalog.isFiled($0.element.1) }
+            .map { DocItem(id: $0.offset, name: $0.element.0, value: $0.element.1) }
     }
-    private var empty: [String] {
-        zip(DocCatalog.names, record.docs).filter { !DocCatalog.isFiled($0.1) }.map(\.0)
+    private var emptyNames: [String] {
+        zip(DocCatalog.names, record.docs).filter { !DocCatalog.isFiled($0.1) }.map { $0.0 }
     }
+    private var empty: [String] { emptyNames }
 
     var body: some View {
         List {
@@ -211,12 +221,12 @@ struct RecordDetailView: View {
 
             Section("已归档材料 · \(filled.count) 项") {
                 if filled.isEmpty { Text("无").foregroundStyle(.secondary) }
-                ForEach(filedPairs, id: \.0) { pair in
+                ForEach(filedPairs) { item in
                     HStack {
-                        Text(pair.0).font(.subheadline)
+                        Text(item.name).font(.subheadline)
                         Spacer()
-                        Text(pair.1).font(.subheadline)
-                            .foregroundStyle(DocCatalog.isAnomaly(pair.1) ? .orange : .secondary)
+                        Text(item.value).font(.subheadline)
+                            .foregroundStyle(DocCatalog.isAnomaly(item.value) ? .orange : .secondary)
                     }
                 }
             }

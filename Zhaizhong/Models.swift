@@ -10,18 +10,21 @@ struct Record: Identifiable, Hashable {
     let stockStatus: String    // 在库状态
     let intakeDate: String     // 进件时间
     let fileStatus: String     // 档案状态
-    let docs: [String]         // 22 项材料，与 DocCatalog.names 对齐
+    let docs: [String]         // 26 项材料，与 DocCatalog.names 对齐
     let cabinet: String        // 柜子编号
     let settleDate: String     // 结清日期
     let hasSlash: String
     let missingFlag: String
-    private let haystack: String
+    let haystack: String
 
     func matches(_ q: String) -> Bool {
         let k = q.trimmingCharacters(in: .whitespaces)
         if k.isEmpty { return true }
         return haystack.contains(k.lowercased())
     }
+
+    static func == (l: Record, r: Record) -> Bool { l.id == r.id }
+    func hash(into h: inout Hasher) { h.combine(id) }
 }
 
 enum DocCatalog {
