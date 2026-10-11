@@ -1,7 +1,5 @@
 import SwiftUI
-import UniformTypeIdentifiers
-
-let xlsxType: UTType = UTType(filenameExtension: "xlsx") ?? .data
+import UIKit
 
 struct RootView: View {
     @EnvironmentObject var store: Store
@@ -13,12 +11,13 @@ struct RootView: View {
                 .tabItem { Label("查询", systemImage: "magnifyingglass") }
                 .tag(0)
             RegionStatsView()
-                .tabItem { Label("区域", systemImage: "chart.bar") }
+                .tabItem { Label("区域", systemImage: "chart.pie") }
                 .tag(1)
             DataView()
-                .tabItem { Label("数据", systemImage: "square.and.arrow.up.on.square") }
+                .tabItem { Label("数据", systemImage: "externaldrive") }
                 .tag(2)
         }
+        .tint(Theme.brand)
         // 「文件」App 里长按 Excel → 共享 → 债重查询，直接走这里导入
         .onOpenURL { url in
             store.noteImport("· 收到共享文件 \(url.lastPathComponent)")
@@ -40,21 +39,51 @@ struct RecordListView: View {
     @State private var shareURL: URL?
     @State private var exportError: String?
 
+    private var inStock: Int { store.results.filter { $0.stockStatus == "在库" }.count }
+    private var closed: Int { store.results.filter { $0.stockStatus == "已结清" }.count }
+    private var anomaly: Int {
+        store.results.filter { r in r.docs.contains(where: DocCatalog.isAnomaly) }.count
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                if store.results.isEmpty {
-                    ContentUnavailableViewCompat(
-                        title: "没有匹配记录",
-                        message: store.dataset.records.isEmpty ? "数据未加载，请到「数据」页导入" : "换个姓名试试"
-                    )
-                    .listRowSeparator(.hidden)
-                }
-                ForEach(store.results) { r in
-                    NavigationLink(value: r) { RecordRow(record: r) }
+                if store.dataset.records.isEmpty {
+                    Section {
+                        EmptyHint(icon: "tray.and.arrow.down",
+                                  title: "还没有数据",
+                                  message: "到「数据」页导入 Excel，或把表格共享给本 App")
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                } else {
+                    Section {
+                        summaryCard
+                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+
+                    if store.results.isEmpty {
+                        Section {
+                            EmptyHint(icon: "magnifyingglass",
+                                      title: "没有匹配记录",
+                                      message: store.isFiltering ? "换个姓名或清除筛选试试" : "输入姓名开始搜索")
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                    } else {
+                        Section {
+                            ForEach(store.results) { r in
+                                NavigationLink(value: r) { RecordRow(record: r) }
+                            }
+                        } header: {
+                            Text(store.isFiltering ? "筛选结果 \(store.results.count) 条" : "全部 \(store.results.count) 条")
+                        }
+                    }
                 }
             }
-            .listStyle(.plain)
+            .listStyle(.insetGrouped)
             .navigationTitle("债重查询")
             .searchable(text: $store.query,
                         placement: .navigationBarDrawer(displayMode: .always),
@@ -62,10 +91,6 @@ struct RecordListView: View {
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text("\(store.results.count) / \(store.dataset.records.count)")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Button {
@@ -73,6 +98,8 @@ struct RecordListView: View {
                         } label: {
                             Label("导出当前结果（\(store.results.count) 条）", systemImage: "square.and.arrow.up")
                         }
+                        .disabled(store.results.isEmpty)
+
                         Button {
                             showFilters = true
                         } label: {
@@ -101,6 +128,27 @@ struct RecordListView: View {
         }
     }
 
+    private var summaryCard: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                StatTile(value: "\(store.results.count)", label: "当前结果",
+                         color: Theme.brand, systemImage: "person.2.fill")
+                StatTile(value: "\(inStock)", label: "在库",
+                         color: .green, systemImage: "shippingbox.fill")
+                StatTile(value: "\(closed)", label: "已结清",
+                         color: .gray, systemImage: "checkmark.seal.fill")
+                StatTile(value: "\(anomaly)", label: "含异常",
+                         color: .orange, systemImage: "exclamationmark.triangle.fill")
+            }
+            RatioBar(segments: [
+                (inStock, .green),
+                (closed, .gray),
+                (max(0, store.results.count - inStock - closed), .orange),
+            ])
+        }
+        .card()
+    }
+
     private func exportCurrent() {
         do {
             shareURL = try store.exportURL(records: store.results)
@@ -119,38 +167,57 @@ struct RecordRow: View {
     }
     private var anomalies: Int { record.docs.filter(DocCatalog.isAnomaly).count }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(record.name.isEmpty ? "(无名)" : record.name)
-                    .font(.body).fontWeight(.semibold)
-                Text("#\(record.seq)").font(.caption2).foregroundStyle(.tertiary)
-                Spacer()
-                StatusBadge(text: record.stockStatus)
-            }
-            HStack(spacing: 10) {
-                if !record.region.isEmpty { chip(record.region, .blue) }
-                if !record.agent.isEmpty { chip(record.agent, .gray) }
-                if !record.cabinet.isEmpty { chip(record.cabinet, .brown) }
-            }
-            HStack(spacing: 10) {
-                Label("\(filed)/\(record.docs.count)", systemImage: "doc.text")
-                if anomalies > 0 {
-                    Label("\(anomalies) 处异常", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-                if !record.intakeDate.isEmpty { Text(record.intakeDate) }
-            }
-            .font(.caption2).foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 4)
+    private var initial: String {
+        record.name.isEmpty ? "?" : String(record.name.prefix(1))
     }
 
-    private func chip(_ t: String, _ c: Color) -> some View {
-        Text(t).font(.caption2)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(c.opacity(0.14), in: Capsule())
-            .foregroundStyle(c)
+    var body: some View {
+        HStack(alignment: .top, spacing: 11) {
+            Text(initial)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(Theme.brandGradient, in: Circle())
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Text(record.name.isEmpty ? "(无名)" : record.name)
+                        .font(.body).fontWeight(.semibold)
+                    if !record.seq.isEmpty {
+                        Text("#\(record.seq)").font(.caption2).foregroundStyle(.tertiary)
+                    }
+                    Spacer(minLength: 4)
+                    StatusBadge(text: record.stockStatus)
+                }
+
+                if !record.region.isEmpty || !record.agent.isEmpty || !record.cabinet.isEmpty {
+                    HStack(spacing: 6) {
+                        if !record.region.isEmpty {
+                            Chip(text: record.region, color: Theme.brand, systemImage: "mappin")
+                        }
+                        if !record.agent.isEmpty {
+                            Chip(text: record.agent, color: .secondary, systemImage: "person")
+                        }
+                        if !record.cabinet.isEmpty {
+                            Chip(text: record.cabinet, color: .brown, systemImage: "archivebox")
+                        }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Label("\(filed)/\(record.docs.count)", systemImage: "doc.text")
+                    if anomalies > 0 {
+                        Label("\(anomalies) 处异常", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
+                    if !record.intakeDate.isEmpty {
+                        Label(record.intakeDate, systemImage: "calendar")
+                    }
+                }
+                .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 3)
     }
 }
 
@@ -174,7 +241,7 @@ struct StatusBadge: View {
     var body: some View {
         if text.isEmpty { EmptyView() }
         else {
-            Text(text).font(.caption2).fontWeight(.medium)
+            Text(text).font(.caption2).fontWeight(.semibold)
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .background(color.opacity(0.16), in: Capsule())
                 .foregroundStyle(color)
@@ -212,6 +279,7 @@ struct FilterSheet: View {
                 }
                 Section {
                     Toggle("只看材料异常", isOn: $store.onlyAnomaly)
+                        .tint(Theme.brand)
                 } footer: {
                     Text("异常 = 材料格中出现「漏签 / 未按手印 / 签错」等标记")
                 }
@@ -221,9 +289,10 @@ struct FilterSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("清除") { store.clearFilters() }
+                        .disabled(!store.isFiltering)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
+                    Button("完成") { dismiss() }.fontWeight(.semibold)
                 }
             }
         }
@@ -259,12 +328,33 @@ struct RecordDetailView: View {
 
     var body: some View {
         List {
+            Section {
+                VStack(spacing: 8) {
+                    Text(record.name.isEmpty ? "(无名)" : record.name)
+                        .font(.title2).fontWeight(.bold)
+                    HStack(spacing: 6) {
+                        StatusBadge(text: record.stockStatus)
+                        if !record.region.isEmpty { Chip(text: record.region, color: Theme.brand) }
+                        if !record.cabinet.isEmpty { Chip(text: record.cabinet, color: .brown) }
+                    }
+                    RatioBar(segments: [
+                        (filedPairs.count, .green),
+                        (emptyNames.count, .gray),
+                    ])
+                    .padding(.top, 2)
+                    Text("材料已归档 \(filedPairs.count) / \(record.docs.count) 项")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+
             Section("基本信息") {
                 ForEach(basic, id: \.0) { k, v in
                     HStack {
                         Text(k).foregroundStyle(.secondary)
                         Spacer()
-                        Text(v).multilineTextAlignment(.trailing)
+                        Text(v).multilineTextAlignment(.trailing).fontWeight(.medium)
                     }
                     .font(.subheadline)
                 }
@@ -276,7 +366,7 @@ struct RecordDetailView: View {
                     HStack {
                         Text(item.name).font(.subheadline)
                         Spacer()
-                        Text(item.value).font(.subheadline)
+                        Text(item.value).font(.subheadline).fontWeight(.medium)
                             .foregroundStyle(DocCatalog.isAnomaly(item.value) ? .orange : .secondary)
                     }
                 }
@@ -289,6 +379,7 @@ struct RecordDetailView: View {
                 }
             }
         }
+        .listStyle(.insetGrouped)
         .navigationTitle(record.name.isEmpty ? "记录" : record.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -317,14 +408,16 @@ struct DataView: View {
     @State private var alertMsg: String?
     @State private var confirmReset = false
     @State private var pendingURL: URL?
+    @State private var showLog = false
 
     var body: some View {
         NavigationStack {
             List {
-                Section("当前数据") {
-                    row("记录条数", "\(store.dataset.records.count)")
-                    row("数据来源", store.dataset.source.isEmpty ? "未导入" : store.dataset.source)
-                    row("更新时间", store.dataset.generatedAt.isEmpty ? "—" : store.dataset.generatedAt)
+                Section {
+                    dataHero
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
 
                 Section {
@@ -347,23 +440,31 @@ struct DataView: View {
                 } header: {
                     Text("导入")
                 } footer: {
-                    Text("导入会替换当前数据，原 Excel 不受影响。失败时看下面的诊断日志。\n也可以直接在「文件」App 里长按 Excel → 共享 → 债重查询。")
+                    Text("导入会替换当前数据，原 Excel 不受影响。\n也可以直接在「文件」App 里长按 Excel → 共享 → 债重查询。")
                 }
 
                 Section {
-                    Button { store.runSelfTest() } label: {
+                    Button { store.runSelfTest(); showLog = true } label: {
                         Label("运行诊断", systemImage: "stethoscope")
                     }
                     .disabled(store.importing)
 
-                    ForEach(Array(store.importLog.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.caption)
-                            .textSelection(.enabled)
-                            .foregroundStyle(color(for: line))
+                    if !store.importLog.isEmpty {
+                        Button { showLog = true } label: {
+                            HStack {
+                                Label("查看日志（\(store.importLog.count) 行）", systemImage: "doc.text.magnifyingglass")
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2).foregroundStyle(.tertiary)
+                            }
+                        }
                     }
                 } header: {
                     Text("诊断")
+                } footer: {
+                    if store.importLog.isEmpty {
+                        Text("导入失败时先点「运行诊断」，日志会写在这里。")
+                    }
                 }
 
                 Section {
@@ -386,11 +487,17 @@ struct DataView: View {
                     Text("导出 / 重置")
                 }
 
-                Section("说明") {
-                    Text("• 搜索只匹配客户姓名\n• 筛选可按在库状态、区域、材料异常\n• 数据全部离线，不联网、不上传")
-                        .font(.footnote).foregroundStyle(.secondary)
+                Section {
+                    Label("搜索只匹配客户姓名", systemImage: "magnifyingglass")
+                    Label("筛选支持状态 / 区域 / 材料异常", systemImage: "line.3.horizontal.decrease.circle")
+                    Label("数据全部离线，不联网、不上传", systemImage: "lock.shield")
+                } header: {
+                    Text("说明")
                 }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             }
+            .listStyle(.insetGrouped)
             .navigationTitle("数据")
             .sheet(isPresented: $showPicker) {
                 DocumentPicker { url in
@@ -402,6 +509,9 @@ struct DataView: View {
             }
             .sheet(isPresented: $showShare) {
                 if let u = shareURL { ShareSheet(items: [u]) }
+            }
+            .sheet(isPresented: $showLog) {
+                LogSheet(lines: store.importLog)
             }
             .onChange(of: pendingURL) { u in
                 guard let u else { return }
@@ -433,24 +543,39 @@ struct DataView: View {
         }
     }
 
-    private func color(for line: String) -> Color {
-        if line.hasPrefix("✗") { return .red }
-        if line.hasPrefix("✓") { return .green }
-        return .secondary
+    private var dataHero: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                StatTile(value: "\(store.dataset.records.count)", label: "记录条数",
+                         color: Theme.brand, systemImage: "tablecells")
+                StatTile(value: store.isCustomData ? "导入" : "内置", label: "数据来源",
+                         color: store.isCustomData ? .green : .secondary, systemImage: "tray.full")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                if !store.dataset.source.isEmpty {
+                    HStack(spacing: 6) {
+                        Image(systemName: "doc.text").font(.caption2)
+                        Text(store.dataset.source)
+                            .font(.caption)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                    .foregroundStyle(.secondary)
+                }
+                if !store.dataset.generatedAt.isEmpty {
+                    HStack(spacing: 6) {
+                        Image(systemName: "clock").font(.caption2)
+                        Text("更新于 \(store.dataset.generatedAt)").font(.caption)
+                    }
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .card()
     }
 
-    /// 弹窗延后一点，避免和文件选择器收起动画抢同一帧
     private func notify(_ msg: String) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { alertMsg = msg }
-    }
-
-    private func row(_ k: String, _ v: String) -> some View {
-        HStack {
-            Text(k).foregroundStyle(.secondary)
-            Spacer()
-            Text(v).multilineTextAlignment(.trailing).font(.subheadline)
-        }
-        .font(.subheadline)
     }
 
     /// 兜底通道：把 .xlsx 放进「文件」App → 我的 iPhone → 债重查询，直接扫这个目录。
@@ -461,6 +586,53 @@ struct DataView: View {
             return
         }
         store.importFile(at: url)
+    }
+}
+
+/// 诊断日志全屏页，方便长按全选复制
+struct LogSheet: View {
+    let lines: [String]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 5) {
+                    if lines.isEmpty {
+                        Text("还没有日志。点「运行诊断」生成。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(color(for: line))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding()
+                .textSelection(.enabled)
+            }
+            .navigationTitle("诊断日志")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        UIPasteboard.general.string = lines.joined(separator: "\n")
+                    } label: {
+                        Label("复制全部", systemImage: "doc.on.doc")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }.fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
+    private func color(for line: String) -> Color {
+        if line.hasPrefix("✗") { return .red }
+        if line.hasPrefix("✓") { return .green }
+        return .secondary
     }
 }
 
@@ -491,33 +663,75 @@ struct RegionStatsView: View {
             .sorted { $0.total > $1.total }
     }
 
+    private var totals: (Int, Int, Int) {
+        (stats.reduce(0) { $0 + $1.total },
+         stats.reduce(0) { $0 + $1.inStock },
+         stats.reduce(0) { $0 + $1.closed })
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    HStack {
-                        Label("总记录", systemImage: "person.2")
-                        Spacer()
-                        Text("\(store.dataset.records.count)").fontWeight(.semibold)
+                if stats.isEmpty {
+                    Section {
+                        EmptyHint(icon: "chart.pie", title: "暂无统计数据",
+                                  message: "到「数据」页导入 Excel 后这里会按区域汇总")
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
-                }
-                Section("按区域") {
-                    ForEach(stats) { s in
-                        HStack {
-                            Text(s.region).font(.subheadline)
-                            Spacer()
-                            Text("在库 \(s.inStock)").font(.caption).foregroundStyle(.green)
-                            Text("结清 \(s.closed)").font(.caption).foregroundStyle(.secondary)
-                            Text("共 \(s.total)").font(.caption).fontWeight(.medium)
-                                .frame(minWidth: 52, alignment: .trailing)
+                } else {
+                    Section {
+                        VStack(spacing: 10) {
+                            HStack(spacing: 8) {
+                                StatTile(value: "\(stats.count)", label: "区域",
+                                         color: Theme.brand, systemImage: "map")
+                                StatTile(value: "\(totals.0)", label: "总记录",
+                                         color: .indigo, systemImage: "person.2.fill")
+                                StatTile(value: "\(totals.1)", label: "在库",
+                                         color: .green, systemImage: "shippingbox.fill")
+                                StatTile(value: "\(totals.2)", label: "已结清",
+                                         color: .gray, systemImage: "checkmark.seal.fill")
+                            }
+                        }
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
+
+                    Section("按区域") {
+                        ForEach(stats) { s in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Text(s.region).font(.subheadline).fontWeight(.medium)
+                                    Spacer()
+                                    Text("\(s.total)").font(.subheadline).fontWeight(.semibold)
+                                }
+                                RatioBar(segments: [
+                                    (s.inStock, .green),
+                                    (s.closed, .gray),
+                                    (max(0, s.total - s.inStock - s.closed), .orange),
+                                ], height: 5)
+                                HStack(spacing: 10) {
+                                    Label("在库 \(s.inStock)", systemImage: "shippingbox")
+                                        .foregroundStyle(.green)
+                                    Label("结清 \(s.closed)", systemImage: "checkmark.seal")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .font(.caption2)
+                            }
+                            .padding(.vertical, 2)
                         }
                     }
                 }
-                Section {
-                    Text("数据源：\(store.dataset.source)\n更新时间：\(store.dataset.generatedAt)")
-                        .font(.caption2).foregroundStyle(.secondary)
+
+                if !store.dataset.source.isEmpty {
+                    Section {
+                        Text("数据源：\(store.dataset.source)\n更新时间：\(store.dataset.generatedAt)")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
             }
+            .listStyle(.insetGrouped)
             .navigationTitle("区域统计")
         }
     }
@@ -531,20 +745,4 @@ struct ShareSheet: UIViewControllerRepresentable {
         UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
-}
-
-// MARK: - iOS 16 兼容
-
-struct ContentUnavailableViewCompat: View {
-    let title: String
-    let message: String
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "tray").font(.largeTitle).foregroundStyle(.tertiary)
-            Text(title).font(.headline)
-            Text(message).font(.footnote).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 60)
-    }
 }
