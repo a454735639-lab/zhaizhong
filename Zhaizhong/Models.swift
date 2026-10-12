@@ -77,6 +77,8 @@ struct Dataset {
         out.reserveCapacity(rows.count)
         for (i, r) in rows.enumerated() {
             func at(_ n: Int) -> String { n < r.count ? r[n] : "" }
+            // 姓名为空的行不导入（含旧版本遗留的数据）
+            if at(1).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
             out.append(Record(
                 id: i,
                 seq: at(0), name: at(1), region: at(2), agent: at(3),

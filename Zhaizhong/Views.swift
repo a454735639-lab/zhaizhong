@@ -216,7 +216,7 @@ struct RecordRow: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Text(record.name.isEmpty ? "(无名)" : record.name)
+                    Text(record.name)
                         .font(.body).fontWeight(.semibold)
                     if !record.seq.isEmpty {
                         Text("#\(record.seq)").font(.caption2).foregroundStyle(.tertiary)
@@ -365,7 +365,7 @@ struct RecordDetailView: View {
         List {
             Section {
                 VStack(spacing: 8) {
-                    Text(record.name.isEmpty ? "(无名)" : record.name)
+                    Text(record.name)
                         .font(.title2).fontWeight(.bold)
                     HStack(spacing: 6) {
                         StatusBadge(text: record.stockStatus)
