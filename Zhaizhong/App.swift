@@ -51,6 +51,11 @@ final class Store: ObservableObject {
         dataset = Dataset.loadEffective()
         if ready { recompute() }
     }
+    /// 是否处于筛选/搜索状态（用于按钮图标与文案）
+    var isFiltering: Bool {
+        !regionFilter.isEmpty || !statusFilter.isEmpty || onlyAnomaly || !query.isEmpty
+    }
+
     private func dirty() { if ready { recompute() } }
 
     /// 一趟遍历同时算：结果集、各区域/状态计数、区域统计、三个汇总数
