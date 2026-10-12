@@ -84,11 +84,9 @@ struct RecordListView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("债重查询")
-            .searchable(text: $store.query,
-                        placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "搜索客户姓名")
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
+            .navigationBarTitleDisplayMode(.inline)
+            // 搜索栏固定在顶部，不随列表滚动
+            .safeAreaInset(edge: .top, spacing: 0) { searchBar }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
@@ -124,6 +122,44 @@ struct RecordListView: View {
             } message: {
                 Text(exportError ?? "")
             }
+        }
+    }
+
+    /// 固定顶栏搜索框（自带清除按钮 + 结果计数）
+    private var searchBar: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                TextField("搜索客户姓名", text: $store.query)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+
+                if !store.query.isEmpty {
+                    Button {
+                        store.query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemBackground))
+            )
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.bar)
+
+            Divider()
         }
     }
 
