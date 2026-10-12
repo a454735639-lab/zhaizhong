@@ -16,8 +16,8 @@ final class Store: ObservableObject {
     private let defaults = UserDefaults.standard
 
     @Published var query = "" { didSet { defaults.set(query, forKey: "ui.query") } }
-    @Published var regionFilter: String? = nil { didSet { defaults.set(regionFilter, forKey: "ui.region") } }
-    @Published var statusFilter: String? = nil { didSet { defaults.set(statusFilter, forKey: "ui.status") } }
+    @Published var regionFilter: Set<String> = [] { didSet { defaults.set(Array(regionFilter), forKey: "ui.region") } }
+    @Published var statusFilter: Set<String> = [] { didSet { defaults.set(Array(statusFilter), forKey: "ui.status") } }
     @Published var onlyAnomaly = false { didSet { defaults.set(onlyAnomaly, forKey: "ui.anomaly") } }
     @Published var tab = 0 { didSet { defaults.set(tab, forKey: "ui.tab") } }
 
@@ -28,8 +28,8 @@ final class Store: ObservableObject {
     init() {
         reload()
         query = defaults.string(forKey: "ui.query") ?? ""
-        regionFilter = defaults.string(forKey: "ui.region")
-        statusFilter = defaults.string(forKey: "ui.status")
+        regionFilter = Set(defaults.stringArray(forKey: "ui.region") ?? [])
+        statusFilter = Set(defaults.stringArray(forKey: "ui.status") ?? [])
         onlyAnomaly = defaults.bool(forKey: "ui.anomaly")
         tab = defaults.integer(forKey: "ui.tab")
     }
@@ -50,21 +50,44 @@ final class Store: ObservableObject {
 
     var results: [Record] {
         dataset.records.filter { r in
-            if let g = regionFilter, r.region != g { return false }
-            if let s = statusFilter, r.stockStatus != s { return false }
+            if !regionFilter.isEmpty, !regionFilter.contains(r.region) { return false }
+            if !statusFilter.isEmpty, !statusFilter.contains(r.stockStatus) { return false }
             if onlyAnomaly, !r.docs.contains(where: DocCatalog.isAnomaly) { return false }
             return r.matchesName(query)
         }
     }
 
     var isFiltering: Bool {
-        regionFilter != nil || statusFilter != nil || onlyAnomaly || !query.isEmpty
+        !regionFilter.isEmpty || !statusFilter.isEmpty || onlyAnomaly || !query.isEmpty
+    }
+
+    /// 当前结果里每个区域/状态的条数（供筛选面板显示）
+    var regionCounts: [(String, Int)] {
+        let pool = dataset.records.filter { r in
+            if !statusFilter.isEmpty, !statusFilter.contains(r.stockStatus) { return false }
+            if onlyAnomaly, !r.docs.contains(where: DocCatalog.isAnomaly) { return false }
+            return r.matchesName(query)
+        }
+        var m: [String: Int] = [:]
+        for r in pool where !r.region.isEmpty { m[r.region, default: 0] += 1 }
+        return m.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+    }
+
+    var statusCounts: [(String, Int)] {
+        let pool = dataset.records.filter { r in
+            if !regionFilter.isEmpty, !regionFilter.contains(r.region) { return false }
+            if onlyAnomaly, !r.docs.contains(where: DocCatalog.isAnomaly) { return false }
+            return r.matchesName(query)
+        }
+        var m: [String: Int] = [:]
+        for r in pool where !r.stockStatus.isEmpty { m[r.stockStatus, default: 0] += 1 }
+        return m.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
     }
 
     func clearFilters() {
         query = ""
-        regionFilter = nil
-        statusFilter = nil
+        regionFilter = []
+        statusFilter = []
         onlyAnomaly = false
     }
 

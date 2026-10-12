@@ -289,29 +289,36 @@ struct StatusBadge: View {
 struct FilterSheet: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
+    @State private var regionQuery = ""
+    @State private var showAllRegions = false
+
+    private var visibleRegions: [(String, Int)] {
+        let all = store.regionCounts
+        let q = regionQuery.trimmingCharacters(in: .whitespaces)
+        let filtered = q.isEmpty ? all : all.filter { $0.0.localizedCaseInsensitiveContains(q) }
+        if !q.isEmpty || showAllRegions { return filtered }
+        return Array(filtered.prefix(12))
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("在库状态") {
-                    Picker("状态", selection: $store.statusFilter) {
-                        Text("全部").tag(String?.none)
-                        ForEach(store.statuses, id: \.self) { s in
-                            Text(s).tag(String?.some(s))
-                        }
+                    ForEach(Array(store.statusCounts.enumerated()), id: \.offset) { _, item in
+                        toggleRow(item.0, count: item.1, isOn: binding(for: item.0, in: \.statusFilter))
                     }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
                 }
+
                 Section("区域") {
-                    Picker("区域", selection: $store.regionFilter) {
-                        Text("全部").tag(String?.none)
-                        ForEach(store.regions, id: \.self) { s in
-                            Text(s).tag(String?.some(s))
-                        }
+                    ForEach(Array(visibleRegions.enumerated()), id: \.offset) { _, item in
+                        toggleRow(item.0, count: item.1, isOn: binding(for: item.0, in: \.regionFilter))
                     }
-                    .pickerStyle(.navigationLink)
+                    if regionQuery.isEmpty && !showAllRegions && store.regionCounts.count > 12 {
+                        Button("显示全部 \(store.regionCounts.count) 个区域") { showAllRegions = true }
+                            .font(.footnote)
+                    }
                 }
+
                 Section {
                     Toggle("只看材料异常", isOn: $store.onlyAnomaly)
                         .tint(Theme.brand)
@@ -319,6 +326,8 @@ struct FilterSheet: View {
                     Text("异常 = 材料格中出现「漏签 / 未按手印 / 签错」等标记")
                 }
             }
+            .searchable(text: $regionQuery, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "搜索区域")
             .navigationTitle("筛选")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -331,6 +340,32 @@ struct FilterSheet: View {
                 }
             }
         }
+    }
+
+    /// 可多选的一行：勾选 + 名称 + 条数
+    private func toggleRow(_ name: String, count: Int, isOn: Binding<Bool>) -> some View {
+        Button {
+            isOn.wrappedValue.toggle()
+        } label: {
+            HStack {
+                Image(systemName: isOn.wrappedValue ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isOn.wrappedValue ? Theme.brand : Color.secondary)
+                Text(name.isEmpty ? "（空）" : name).foregroundStyle(.primary)
+                Spacer()
+                Text("\(count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func binding(for name: String, in keyPath: ReferenceWritableKeyPath<Store, Set<String>>) -> Binding<Bool> {
+        Binding(
+            get: { store[keyPath: keyPath].contains(name) },
+            set: { on in
+                if on { store[keyPath: keyPath].insert(name) }
+                else { store[keyPath: keyPath].remove(name) }
+            }
+        )
     }
 }
 
