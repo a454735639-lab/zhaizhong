@@ -16,7 +16,7 @@ struct RootView: View {
                 .tabItem { Label("数据", systemImage: "externaldrive") }
                 .tag(2)
         }
-        .tint(Theme.brand)
+        .tint(Theme.accent)
         // 「文件」App 里长按 Excel → 共享 → 债重查询，直接走这里导入
         .onOpenURL { url in
             store.noteImport("· 收到共享文件 \(url.lastPathComponent)")
@@ -38,10 +38,6 @@ struct RecordListView: View {
     @State private var shareURL: URL?
     @State private var exportError: String?
 
-    private var inStock: Int { store.inStockCount }
-    private var closed: Int { store.closedCount }
-    private var anomaly: Int { store.anomalyCount }
-
     var body: some View {
         NavigationStack(path: $path) {
             List {
@@ -55,8 +51,8 @@ struct RecordListView: View {
                     }
                 } else {
                     Section {
-                        summaryCard
-                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                        StatStrip()
+                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     }
@@ -72,19 +68,32 @@ struct RecordListView: View {
                     } else {
                         Section {
                             ForEach(store.results) { r in
-                                NavigationLink(value: r) { RecordRow(record: r) }
+                                NavigationLink(value: r) { FeedRow(record: r) }
+                                    .listRowSeparator(.hidden)
+                                    .listRowBackground(Color.clear)
                             }
                         } header: {
                             Text(store.isFiltering ? "筛选结果 \(store.results.count) 条" : "全部 \(store.results.count) 条")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.sub)
                         }
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("债重查询")
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Theme.panel)
+            .navigationTitle("债重")
             .navigationBarTitleDisplayMode(.inline)
-            // 搜索栏固定在顶部，不随列表滚动
-            .safeAreaInset(edge: .top, spacing: 0) { searchBar }
+            // 搜索栏 + 状态快筛固定顶部，不随列表滚动
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    commandBar
+                    if !store.dataset.records.isEmpty {
+                        FilterChips().padding(.vertical, 8)
+                    }
+                }
+                .background(.bar)
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
@@ -123,63 +132,25 @@ struct RecordListView: View {
         }
     }
 
-    /// 固定顶栏搜索框（自带清除按钮 + 结果计数）
-    private var searchBar: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                TextField("搜索客户姓名", text: $store.query)
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-
-                if !store.query.isEmpty {
-                    Button {
-                        store.query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
+    /// 命令栏：搜索（固定顶栏）
+    private var commandBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.accent)
+            TextField("搜索客户姓名", text: $store.query)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+            if !store.query.isEmpty {
+                Button { store.query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.sub)
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemBackground))
-            )
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(.bar)
-
-            Divider()
         }
-    }
-
-    private var summaryCard: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                StatTile(value: "\(store.results.count)", label: "当前结果",
-                         color: Theme.brand, systemImage: "person.2.fill")
-                StatTile(value: "\(inStock)", label: "在库",
-                         color: .green, systemImage: "shippingbox.fill")
-                StatTile(value: "\(closed)", label: "已结清",
-                         color: .gray, systemImage: "checkmark.seal.fill")
-                StatTile(value: "\(anomaly)", label: "含异常",
-                         color: .orange, systemImage: "exclamationmark.triangle.fill")
-            }
-            RatioBar(segments: [
-                (inStock, .green),
-                (closed, .gray),
-                (max(0, store.results.count - inStock - closed), .orange),
-            ])
-        }
-        .card()
+        .padding(.horizontal, 11).padding(.vertical, 9)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+        .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
     private func exportCurrent() {
@@ -192,94 +163,10 @@ struct RecordListView: View {
     }
 }
 
-struct RecordRow: View {
-    let record: Record
-
-    private var filed: Int {
-        record.docs.filter { DocCatalog.isFiled($0) && !DocCatalog.isAnomaly($0) }.count
-    }
-    private var anomalies: Int { record.docs.filter(DocCatalog.isAnomaly).count }
-
-    private var initial: String {
-        record.name.isEmpty ? "?" : String(record.name.prefix(1))
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 11) {
-            Text(initial)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(Theme.brandGradient, in: Circle())
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text(record.name)
-                        .font(.body).fontWeight(.semibold)
-                    if !record.seq.isEmpty {
-                        Text("#\(record.seq)").font(.caption2).foregroundStyle(.tertiary)
-                    }
-                    Spacer(minLength: 4)
-                    StatusBadge(text: record.stockStatus)
-                }
-
-                if !record.region.isEmpty || !record.agent.isEmpty || !record.cabinet.isEmpty {
-                    HStack(spacing: 6) {
-                        if !record.region.isEmpty {
-                            Chip(text: record.region, color: Theme.brand, systemImage: "mappin")
-                        }
-                        if !record.agent.isEmpty {
-                            Chip(text: record.agent, color: .secondary, systemImage: "person")
-                        }
-                        if !record.cabinet.isEmpty {
-                            Chip(text: record.cabinet, color: .brown, systemImage: "archivebox")
-                        }
-                    }
-                }
-
-                HStack(spacing: 10) {
-                    Label("\(filed)/\(record.docs.count)", systemImage: "doc.text")
-                    if anomalies > 0 {
-                        Label("\(anomalies) 处异常", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                    if !record.intakeDate.isEmpty {
-                        Label(record.intakeDate, systemImage: "calendar")
-                    }
-                }
-                .font(.caption2).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 3)
-    }
-}
-
 struct DocItem: Identifiable {
     let id: Int
     let name: String
     let value: String
-}
-
-struct StatusBadge: View {
-    let text: String
-    private var color: Color {
-        switch text {
-        case "在库": return .green
-        case "已结清": return .gray
-        case "解约", "解约或贷后": return .red
-        case "贷后", "已转贷后": return .purple
-        default: return .orange
-        }
-    }
-    var body: some View {
-        if text.isEmpty { EmptyView() }
-        else {
-            Text(text).font(.caption2).fontWeight(.semibold)
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .background(color.opacity(0.16), in: Capsule())
-                .foregroundStyle(color)
-        }
-    }
 }
 
 // MARK: - 筛选
@@ -319,7 +206,7 @@ struct FilterSheet: View {
 
                 Section {
                     Toggle("只看材料异常", isOn: $store.onlyAnomaly)
-                        .tint(Theme.brand)
+                        .tint(Theme.accent)
                 } footer: {
                     Text("异常 = 材料格中出现「漏签 / 未按手印 / 签错」等标记")
                 }
@@ -347,7 +234,7 @@ struct FilterSheet: View {
         } label: {
             HStack {
                 Image(systemName: isOn.wrappedValue ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isOn.wrappedValue ? Theme.brand : Color.secondary)
+                    .foregroundStyle(isOn.wrappedValue ? Theme.accent : Color.secondary)
                 Text(name.isEmpty ? "（空）" : name).foregroundStyle(.primary)
                 Spacer()
                 Text("\(count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -375,13 +262,20 @@ struct RecordDetailView: View {
     @State private var showShare = false
     @State private var shareURL: URL?
 
-    private var basic: [(String, String)] {
-        [("档案编号", record.seq), ("姓名", record.name), ("区域", record.region),
-         ("按揭员", record.agent), ("区域总", record.regionHead),
-         ("在库状态", record.stockStatus), ("进件时间", record.intakeDate),
-         ("档案状态", record.fileStatus), ("柜子编号", record.cabinet),
-         ("结清日期", record.settleDate)]
+    private var infoItems: [(String, String)] {
+        [("区域", record.region), ("按揭员", record.agent), ("区域总", record.regionHead),
+         ("在库状态", record.stockStatus), ("进件时间", record.intakeDate), ("档案状态", record.fileStatus),
+         ("柜子编号", record.cabinet), ("结清日期", record.settleDate)]
             .filter { !$0.1.isEmpty }
+    }
+
+    /// 异常材料（漏签/未按手印）+ 未归档材料，置顶显示
+    private var missingItems: [(name: String, value: String)] {
+        zip(DocCatalog.names, record.docs).compactMap { name, val in
+            if DocCatalog.isAnomaly(val) { return (name, val) }
+            if !DocCatalog.isFiled(val) { return (name, "") }
+            return nil
+        }
     }
 
     private var filedPairs: [DocItem] {
@@ -390,42 +284,30 @@ struct RecordDetailView: View {
             .filter { DocCatalog.isFiled($0.element.1) }
             .map { DocItem(id: $0.offset, name: $0.element.0, value: $0.element.1) }
     }
-    private var emptyNames: [String] {
-        zip(DocCatalog.names, record.docs).filter { !DocCatalog.isFiled($0.1) }.map { $0.0 }
-    }
 
     var body: some View {
         List {
             Section {
-                VStack(spacing: 8) {
-                    Text(record.name)
-                        .font(.title2).fontWeight(.bold)
-                    HStack(spacing: 6) {
-                        StatusBadge(text: record.stockStatus)
-                        if !record.region.isEmpty { Chip(text: record.region, color: Theme.brand) }
-                        if !record.cabinet.isEmpty { Chip(text: record.cabinet, color: .brown) }
-                    }
-                    RatioBar(segments: [
-                        (filedPairs.count, .green),
-                        (emptyNames.count, .gray),
-                    ])
-                    .padding(.top, 2)
-                    Text("材料已归档 \(filedPairs.count) / \(record.docs.count) 项")
-                        .font(.caption2).foregroundStyle(.secondary)
+                DetailHero(record: record)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+
+            if !missingItems.isEmpty {
+                Section {
+                    MissingBlock(items: missingItems)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
             }
 
             Section("基本信息") {
-                ForEach(basic, id: \.0) { k, v in
-                    HStack {
-                        Text(k).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(v).multilineTextAlignment(.trailing).fontWeight(.medium)
-                    }
-                    .font(.subheadline)
-                }
+                InfoGrid(items: infoItems)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
 
             Section("已归档材料 · \(filedPairs.count) 项") {
@@ -435,20 +317,13 @@ struct RecordDetailView: View {
                         Text(item.name).font(.subheadline)
                         Spacer()
                         Text(item.value).font(.subheadline).fontWeight(.medium)
-                            .foregroundStyle(DocCatalog.isAnomaly(item.value) ? .orange : .secondary)
+                            .foregroundStyle(DocCatalog.isAnomaly(item.value) ? Theme.amber : .secondary)
                     }
-                }
-            }
-
-            Section("未归档 · \(emptyNames.count) 项") {
-                if emptyNames.isEmpty { Text("无").foregroundStyle(.secondary) }
-                ForEach(emptyNames, id: \.self) { n in
-                    Text(n).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle(record.name.isEmpty ? "记录" : record.name)
+        .navigationTitle("客户详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -614,12 +489,14 @@ struct DataView: View {
 
     private var dataHero: some View {
         VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                StatTile(value: "\(store.dataset.records.count)", label: "记录条数",
-                         color: Theme.brand, systemImage: "tablecells")
-                StatTile(value: store.isCustomData ? "已导入" : "未导入", label: "数据来源",
-                         color: store.isCustomData ? .green : .secondary, systemImage: "tray.full")
+            HStack(spacing: 0) {
+                heroCell("记录条数", "\(store.dataset.records.count)", Theme.accent)
+                heroDivider
+                heroCell("数据来源", store.isCustomData ? "已导入" : "未导入",
+                         store.isCustomData ? Theme.accent : Theme.sub)
             }
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
             if !store.isCustomData {
                 HStack(spacing: 6) {
                     Image(systemName: "info.circle").font(.caption2)
@@ -653,6 +530,19 @@ struct DataView: View {
 
     private func notify(_ msg: String) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { alertMsg = msg }
+    }
+
+    private var heroDivider: some View {
+        Rectangle().fill(Theme.line).frame(width: 1, height: 30)
+    }
+
+    private func heroCell(_ k: String, _ v: String, _ c: Color) -> some View {
+        VStack(spacing: 1) {
+            Text(v).font(.title3.weight(.bold)).foregroundStyle(c).monospacedDigit()
+            Text(k).font(.caption2).foregroundStyle(Theme.sub)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
     }
 
     /// 兜底通道：把 .xlsx 放进「文件」App → 我的 iPhone → 债重查询，直接扫这个目录。
@@ -726,6 +616,15 @@ struct RegionStatsView: View {
          stats.reduce(0) { $0 + $1.closed })
     }
 
+    private func legend(_ name: String, _ n: Int, _ color: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(name).font(.caption).foregroundStyle(Theme.sub)
+            Spacer(minLength: 8)
+            Text("\(n)").font(.caption).fontWeight(.semibold)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -738,16 +637,17 @@ struct RegionStatsView: View {
                     }
                 } else {
                     Section {
-                        VStack(spacing: 10) {
-                            HStack(spacing: 8) {
-                                StatTile(value: "\(stats.count)", label: "区域",
-                                         color: Theme.brand, systemImage: "map")
-                                StatTile(value: "\(totals.0)", label: "总记录",
-                                         color: .indigo, systemImage: "person.2.fill")
-                                StatTile(value: "\(totals.1)", label: "在库",
-                                         color: .green, systemImage: "shippingbox.fill")
-                                StatTile(value: "\(totals.2)", label: "已结清",
-                                         color: .gray, systemImage: "checkmark.seal.fill")
+                        VStack(spacing: 12) {
+                            HStack(spacing: 16) {
+                                Donut(colors: [Theme.accent, Theme.sub, Theme.amber, Theme.red],
+                                      values: [totals.1, totals.2,
+                                               max(0, totals.0 - totals.1 - totals.2), 0])
+                                    .frame(width: 92, height: 92)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    legend("在库", totals.1, Theme.accent)
+                                    legend("已结清", totals.2, Theme.sub)
+                                    legend("其他", max(0, totals.0 - totals.1 - totals.2), Theme.amber)
+                                }
                             }
                         }
                         .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
@@ -755,28 +655,33 @@ struct RegionStatsView: View {
                         .listRowSeparator(.hidden)
                     }
 
-                    Section("按区域") {
-                        ForEach(stats) { s in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 6) {
-                                    Text(s.region).font(.subheadline).fontWeight(.medium)
+                    Section("区域 Top 5") {
+                        ForEach(Array(Array(stats.prefix(5)).enumerated()), id: \.offset) { _, s in
+                            RankRow(label: s.region, value: s.total,
+                                    maxValue: stats.first?.total ?? 1)
+                        }
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
+
+                    if let top = stats.first {
+                        Section("最大区域 · 点按查看") {
+                            Button {
+                                store.regionFilter = [top.region]
+                                store.statusFilter = []
+                                store.onlyAnomaly = false
+                                store.tab = 0
+                            } label: {
+                                HStack(spacing: 9) {
+                                    Text(top.region).font(.headline)
                                     Spacer()
-                                    Text("\(s.total)").font(.subheadline).fontWeight(.semibold)
+                                    Text("\(top.total)").font(.subheadline).foregroundStyle(Theme.sub)
+                                    Text("查看 ›").font(.caption).foregroundStyle(Theme.accent)
                                 }
-                                RatioBar(segments: [
-                                    (s.inStock, .green),
-                                    (s.closed, .gray),
-                                    (max(0, s.total - s.inStock - s.closed), .orange),
-                                ], height: 5)
-                                HStack(spacing: 10) {
-                                    Label("在库 \(s.inStock)", systemImage: "shippingbox")
-                                        .foregroundStyle(.green)
-                                    Label("结清 \(s.closed)", systemImage: "checkmark.seal")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .font(.caption2)
                             }
-                            .padding(.vertical, 2)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                            .listRowBackground(Color.clear)
                         }
                     }
                 }
