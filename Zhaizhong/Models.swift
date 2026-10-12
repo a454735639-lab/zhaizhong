@@ -58,18 +58,9 @@ struct Dataset {
 
     static let empty = Dataset(headers: [], records: [], generatedAt: "", source: "")
 
-    /// 内置数据（bundle）
-    static func loadBundled() -> Dataset {
-        guard let url = Bundle.main.url(forResource: "records", withExtension: "json") else {
-            return .empty
-        }
-        return loadJSON(url) ?? .empty
-    }
-
-    /// 用户导入的数据（Documents），不存在则回退内置
+    /// 用户导入的数据（Documents）。App 不带内置数据，首启为空。
     static func loadEffective() -> Dataset {
-        if let d = loadJSON(Self.userURL) { return d }
-        return loadBundled()
+        loadJSON(Self.userURL) ?? .empty
     }
 
     static var userURL: URL {

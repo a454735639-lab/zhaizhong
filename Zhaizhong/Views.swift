@@ -3,10 +3,9 @@ import UIKit
 
 struct RootView: View {
     @EnvironmentObject var store: Store
-    @State private var tab = 0
 
     var body: some View {
-        TabView(selection: $tab) {
+        TabView(selection: $store.tab) {
             RecordListView()
                 .tabItem { Label("查询", systemImage: "magnifyingglass") }
                 .tag(0)
@@ -21,7 +20,7 @@ struct RootView: View {
         // 「文件」App 里长按 Excel → 共享 → 债重查询，直接走这里导入
         .onOpenURL { url in
             store.noteImport("· 收到共享文件 \(url.lastPathComponent)")
-            tab = 2
+            store.tab = 2
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 store.importFile(at: url)
             }
@@ -481,10 +480,11 @@ struct DataView: View {
                     .disabled(store.dataset.records.isEmpty)
 
                     Button(role: .destructive) { confirmReset = true } label: {
-                        Label("恢复内置数据", systemImage: "arrow.counterclockwise")
+                        Label("清空数据", systemImage: "trash")
                     }
+                    .disabled(store.dataset.records.isEmpty)
                 } header: {
-                    Text("导出 / 重置")
+                    Text("导出 / 清空")
                 }
 
                 Section {
@@ -534,11 +534,11 @@ struct DataView: View {
             } message: {
                 Text(alertMsg ?? "")
             }
-            .confirmationDialog("恢复内置数据？", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("恢复", role: .destructive) { store.resetToBundled() }
+            .confirmationDialog("清空数据？", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("清空", role: .destructive) { store.resetToEmpty() }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("导入的数据将被删除，回到 App 自带的初始数据。")
+                Text("当前导入的数据将被删除，回到空列表。原 Excel 不受影响。")
             }
         }
     }
@@ -548,8 +548,16 @@ struct DataView: View {
             HStack(spacing: 8) {
                 StatTile(value: "\(store.dataset.records.count)", label: "记录条数",
                          color: Theme.brand, systemImage: "tablecells")
-                StatTile(value: store.isCustomData ? "导入" : "内置", label: "数据来源",
+                StatTile(value: store.isCustomData ? "已导入" : "未导入", label: "数据来源",
                          color: store.isCustomData ? .green : .secondary, systemImage: "tray.full")
+            }
+            if !store.isCustomData {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle").font(.caption2)
+                    Text("还没有数据，用下面任一方式导入 Excel").font(.caption)
+                }
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             VStack(alignment: .leading, spacing: 4) {
                 if !store.dataset.source.isEmpty {

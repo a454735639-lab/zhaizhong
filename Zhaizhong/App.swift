@@ -12,10 +12,14 @@ struct ZhaizhongApp: App {
 
 @MainActor
 final class Store: ObservableObject {
-    @Published var query = ""
-    @Published var regionFilter: String? = nil
-    @Published var statusFilter: String? = nil
-    @Published var onlyAnomaly = false
+    /// 上次退出时的设置（搜索词 / 筛选 / 标签页）持久化在 UserDefaults，重进恢复。
+    private let defaults = UserDefaults.standard
+
+    @Published var query = "" { didSet { defaults.set(query, forKey: "ui.query") } }
+    @Published var regionFilter: String? = nil { didSet { defaults.set(regionFilter, forKey: "ui.region") } }
+    @Published var statusFilter: String? = nil { didSet { defaults.set(statusFilter, forKey: "ui.status") } }
+    @Published var onlyAnomaly = false { didSet { defaults.set(onlyAnomaly, forKey: "ui.anomaly") } }
+    @Published var tab = 0 { didSet { defaults.set(tab, forKey: "ui.tab") } }
 
     @Published private(set) var dataset: Dataset = .empty
     @Published private(set) var isCustomData = false
@@ -23,6 +27,11 @@ final class Store: ObservableObject {
 
     init() {
         reload()
+        query = defaults.string(forKey: "ui.query") ?? ""
+        regionFilter = defaults.string(forKey: "ui.region")
+        statusFilter = defaults.string(forKey: "ui.status")
+        onlyAnomaly = defaults.bool(forKey: "ui.anomaly")
+        tab = defaults.integer(forKey: "ui.tab")
     }
 
     func reload() {
@@ -90,9 +99,10 @@ final class Store: ObservableObject {
         return url
     }
 
-    /// 恢复内置数据
-    func resetToBundled() {
+    /// 清空用户数据，回到空列表（App 不带内置数据）
+    func resetToEmpty() {
         try? FileManager.default.removeItem(at: Dataset.userURL)
+        clearFilters()
         reload()
     }
 
@@ -178,12 +188,7 @@ final class Store: ObservableObject {
             noteImport("✗ 取不到 Documents 目录")
         }
 
-        if let u = Bundle.main.url(forResource: "records", withExtension: "json") {
-            let n = Dataset.loadJSON(u)?.records.count ?? -1
-            noteImport(n > 0 ? "✓ 内置数据 \(n) 条" : "✗ 内置 records.json 读不出记录")
-        } else {
-            noteImport("· 无内置 records.json（正常，数据靠导入）")
-        }
+        noteImport("· 无内置数据（正常，数据靠导入）")
 
         guard let p = documentsXLSX().first else {
             noteImport("· Documents 里没有 .xlsx，跳过解析自检")
