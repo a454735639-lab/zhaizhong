@@ -35,10 +35,6 @@ enum XLSX {
         return Sheet(name: target.name, rows: rows)
     }
 
-    static func sheetNames(url: URL) throws -> [String] {
-        try sheetNames(data: try Data(contentsOf: url))
-    }
-
     static func sheetNames(data: Data) throws -> [String] {
         try workbookSheets(try ZipReader(data: data)).map(\.name)
     }
@@ -106,12 +102,17 @@ enum XLSX {
         cal.timeZone = TimeZone(secondsFromGMT: 0)!
         guard let base = cal.date(from: epoch),
               let d = cal.date(byAdding: .day, value: days, to: base) else { return nil }
+        return dayFormatter.string(from: d)
+    }
+
+    // 导入时每行最多调 2 次，复用同一个 formatter（原来每次新建）
+    private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(secondsFromGMT: 0)
         f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: d)
-    }
+        return f
+    }()
 }
 
 // MARK: - XML 解析器

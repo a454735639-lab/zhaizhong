@@ -38,11 +38,9 @@ struct RecordListView: View {
     @State private var shareURL: URL?
     @State private var exportError: String?
 
-    private var inStock: Int { store.results.filter { $0.stockStatus == "在库" }.count }
-    private var closed: Int { store.results.filter { $0.stockStatus == "已结清" }.count }
-    private var anomaly: Int {
-        store.results.filter { r in r.docs.contains(where: DocCatalog.isAnomaly) }.count
-    }
+    private var inStock: Int { store.inStockCount }
+    private var closed: Int { store.closedCount }
+    private var anomaly: Int { store.anomalyCount }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -720,27 +718,7 @@ struct LogSheet: View {
 struct RegionStatsView: View {
     @EnvironmentObject var store: Store
 
-    private struct Stat: Identifiable {
-        var id: String { region }
-        let region: String
-        let total: Int
-        let inStock: Int
-        let closed: Int
-    }
-
-    private var stats: [Stat] {
-        var m: [String: (Int, Int, Int)] = [:]
-        for r in store.dataset.records {
-            let key = r.region.isEmpty ? "(未填)" : r.region
-            var v = m[key] ?? (0, 0, 0)
-            v.0 += 1
-            if r.stockStatus == "在库" { v.1 += 1 }
-            if r.stockStatus == "已结清" { v.2 += 1 }
-            m[key] = v
-        }
-        return m.map { Stat(region: $0.key, total: $0.value.0, inStock: $0.value.1, closed: $0.value.2) }
-            .sorted { $0.total > $1.total }
-    }
+    private var stats: [RegionStat] { store.regionStats }
 
     private var totals: (Int, Int, Int) {
         (stats.reduce(0) { $0 + $1.total },

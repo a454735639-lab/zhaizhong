@@ -22,13 +22,6 @@ struct Record: Identifiable, Hashable {
             + docs + [cabinet, settleDate, hasSlash, missingFlag]
     }
 
-    /// 只按姓名检索（含拼音无关的子串匹配）
-    func matchesName(_ q: String) -> Bool {
-        let k = q.trimmingCharacters(in: .whitespaces)
-        if k.isEmpty { return true }
-        return name.lowercased().contains(k.lowercased())
-    }
-
     static func == (l: Record, r: Record) -> Bool { l.id == r.id }
     func hash(into h: inout Hasher) { h.combine(id) }
 }
@@ -48,6 +41,14 @@ enum DocCatalog {
     static func isAnomaly(_ v: String) -> Bool {
         v.contains("漏") || v.contains("未按") || v.contains("错") || v.contains("未签")
     }
+}
+
+struct RegionStat: Identifiable, Hashable {
+    var id: String { region }
+    let region: String
+    let total: Int
+    let inStock: Int
+    let closed: Int
 }
 
 struct Dataset {

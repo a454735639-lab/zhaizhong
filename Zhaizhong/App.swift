@@ -15,15 +15,25 @@ final class Store: ObservableObject {
     /// 上次退出时的设置（搜索词 / 筛选 / 标签页）持久化在 UserDefaults，重进恢复。
     private let defaults = UserDefaults.standard
 
-    @Published var query = "" { didSet { defaults.set(query, forKey: "ui.query") } }
-    @Published var regionFilter: Set<String> = [] { didSet { defaults.set(Array(regionFilter), forKey: "ui.region") } }
-    @Published var statusFilter: Set<String> = [] { didSet { defaults.set(Array(statusFilter), forKey: "ui.status") } }
-    @Published var onlyAnomaly = false { didSet { defaults.set(onlyAnomaly, forKey: "ui.anomaly") } }
+    @Published var query = "" { didSet { defaults.set(query, forKey: "ui.query"); dirty() } }
+    @Published var regionFilter: Set<String> = [] { didSet { defaults.set(Array(regionFilter), forKey: "ui.region"); dirty() } }
+    @Published var statusFilter: Set<String> = [] { didSet { defaults.set(Array(statusFilter), forKey: "ui.status"); dirty() } }
+    @Published var onlyAnomaly = false { didSet { defaults.set(onlyAnomaly, forKey: "ui.anomaly"); dirty() } }
     @Published var tab = 0 { didSet { defaults.set(tab, forKey: "ui.tab") } }
 
     @Published private(set) var dataset: Dataset = .empty
     @Published private(set) var isCustomData = false
-    @Published var toast: String? = nil
+    // 派生结果：只在筛选条件或数据变化时算一次。
+    // 之前是 computed property，body 里被读 11 次 → 每次渲染全表扫 11 遍。
+    @Published private(set) var results: [Record] = []
+    @Published private(set) var regionCounts: [(String, Int)] = []
+    @Published private(set) var statusCounts: [(String, Int)] = []
+    @Published private(set) var regionStats: [RegionStat] = []
+    @Published private(set) var inStockCount = 0
+    @Published private(set) var closedCount = 0
+    @Published private(set) var anomalyCount = 0
+
+    private var ready = false
 
     init() {
         reload()
@@ -32,56 +42,75 @@ final class Store: ObservableObject {
         statusFilter = Set(defaults.stringArray(forKey: "ui.status") ?? [])
         onlyAnomaly = defaults.bool(forKey: "ui.anomaly")
         tab = defaults.integer(forKey: "ui.tab")
+        ready = true
+        recompute()
     }
 
     func reload() {
-        let custom = FileManager.default.fileExists(atPath: Dataset.userURL.path)
-        isCustomData = custom
+        isCustomData = FileManager.default.fileExists(atPath: Dataset.userURL.path)
         dataset = Dataset.loadEffective()
+        if ready { recompute() }
     }
+    private func dirty() { if ready { recompute() } }
 
-    var regions: [String] {
-        Set(dataset.records.map(\.region).filter { !$0.isEmpty }).sorted()
-    }
+    /// 一趟遍历同时算：结果集、各区域/状态计数、区域统计、三个汇总数
+    private func recompute() {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let hasQuery = !q.isEmpty
+        let hasRegion = !regionFilter.isEmpty
+        let hasStatus = !statusFilter.isEmpty
 
-    var statuses: [String] {
-        Set(dataset.records.map(\.stockStatus).filter { !$0.isEmpty }).sorted()
-    }
+        var out: [Record] = []
+        var byRegion: [String: Int] = [:]
+        var byStatus: [String: Int] = [:]
+        var regionAgg: [String: (Int, Int, Int)] = [:]
+        var inStock = 0, closed = 0, anomaly = 0
 
-    var results: [Record] {
-        dataset.records.filter { r in
-            if !regionFilter.isEmpty, !regionFilter.contains(r.region) { return false }
-            if !statusFilter.isEmpty, !statusFilter.contains(r.stockStatus) { return false }
-            if onlyAnomaly, !r.docs.contains(where: DocCatalog.isAnomaly) { return false }
-            return r.matchesName(query)
+        for r in dataset.records {
+            let nameHit = !hasQuery || r.name.lowercased().contains(q)
+            let regionHit = !hasRegion || regionFilter.contains(r.region)
+            let statusHit = !hasStatus || statusFilter.contains(r.stockStatus)
+            let isAnomaly = r.docs.contains(where: DocCatalog.isAnomaly)
+            let anomalyHit = !onlyAnomaly || isAnomaly
+
+            // 区域/状态计数：按「除自身之外」的条件统计，这样勾一项能看到另一项的剩余分布
+            if nameHit && statusHit && anomalyHit, !r.region.isEmpty {
+                byRegion[r.region, default: 0] += 1
+            }
+            if nameHit && regionHit && anomalyHit, !r.stockStatus.isEmpty {
+                byStatus[r.stockStatus, default: 0] += 1
+            }
+
+            // 区域统计看全量，不跟查询页的筛选联动
+            let key = r.region.isEmpty ? "(未填)" : r.region
+            var agg = regionAgg[key] ?? (0, 0, 0)
+            agg.0 += 1
+            if r.stockStatus == "在库" { agg.1 += 1 }
+            if r.stockStatus == "已结清" { agg.2 += 1 }
+            regionAgg[key] = agg
+
+            guard nameHit, regionHit, statusHit, anomalyHit else { continue }
+            out.append(r)
+
+            if r.stockStatus == "在库" { inStock += 1 }
+            if r.stockStatus == "已结清" { closed += 1 }
+            if isAnomaly { anomaly += 1 }
         }
-    }
 
-    var isFiltering: Bool {
-        !regionFilter.isEmpty || !statusFilter.isEmpty || onlyAnomaly || !query.isEmpty
-    }
-
-    /// 当前结果里每个区域/状态的条数（供筛选面板显示）
-    var regionCounts: [(String, Int)] {
-        let pool = dataset.records.filter { r in
-            if !statusFilter.isEmpty, !statusFilter.contains(r.stockStatus) { return false }
-            if onlyAnomaly, !r.docs.contains(where: DocCatalog.isAnomaly) { return false }
-            return r.matchesName(query)
+        func ranked(_ m: [String: Int]) -> [(String, Int)] {
+            m.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
         }
-        var m: [String: Int] = [:]
-        for r in pool where !r.region.isEmpty { m[r.region, default: 0] += 1 }
-        return m.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-    }
 
-    var statusCounts: [(String, Int)] {
-        let pool = dataset.records.filter { r in
-            if !regionFilter.isEmpty, !regionFilter.contains(r.region) { return false }
-            if onlyAnomaly, !r.docs.contains(where: DocCatalog.isAnomaly) { return false }
-            return r.matchesName(query)
-        }
-        var m: [String: Int] = [:]
-        for r in pool where !r.stockStatus.isEmpty { m[r.stockStatus, default: 0] += 1 }
-        return m.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+        results = out
+        regionCounts = ranked(byRegion)
+        statusCounts = ranked(byStatus)
+        regionStats = regionAgg
+            .map { RegionStat(region: $0.key, total: $0.value.0,
+                              inStock: $0.value.1, closed: $0.value.2) }
+            .sorted { $0.total > $1.total }
+        inStockCount = inStock
+        closedCount = closed
+        anomalyCount = anomaly
     }
 
     func clearFilters() {
@@ -113,14 +142,20 @@ final class Store: ObservableObject {
                                     rows: rows)
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("债重导出", isDirectory: true)
+        // 上次导出的临时文件不再需要，先清掉（导出后已被分享面板复制走）
+        try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyyMMdd-HHmm"
-        let url = dir.appendingPathComponent("债重查询-\(f.string(from: Date())).xlsx")
+        let url = dir.appendingPathComponent("债重查询-\(Self.exportFormatter.string(from: Date())).xlsx")
         try data.write(to: url, options: .atomic)
         return url
     }
+
+    private static let exportFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmm"
+        return f
+    }()
 
     /// 清空用户数据，回到空列表（App 不带内置数据）
     func resetToEmpty() {
@@ -159,6 +194,12 @@ final class Store: ObservableObject {
     }
 
     func importData(_ data: Data, name: String) {
+        // 选错文件（比如 .xls / .csv / 图片）时给明确提示，而不是抛 zip 结构错误
+        guard data.count > 4, data[0] == 0x50, data[1] == 0x4B else {
+            noteImport("✗ \(name) 不是 .xlsx（缺 zip 头 PK）")
+            importMessage = "这个文件不是 .xlsx 格式。\n请选后缀为 .xlsx 的 Excel 文件（.xls 不支持）。"
+            return
+        }
         importing = true
         DispatchQueue.global(qos: .userInitiated).async {
             let outcome = Result { try ImportParser.parse(data: data) }
@@ -231,11 +272,15 @@ final class Store: ObservableObject {
     }
 
     static func stamp() -> String {
+        stampFormatter.string(from: Date())
+    }
+
+    private static let stampFormatter: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd HH:mm"
-        return f.string(from: Date())
-    }
+        return f
+    }()
 }
 
 enum ImportError: LocalizedError {

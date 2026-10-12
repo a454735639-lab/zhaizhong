@@ -8,13 +8,13 @@ struct DocumentPicker: UIViewControllerRepresentable {
     let onPick: (URL) -> Void
     let onCancel: () -> Void
 
-    /// 不用 UTType(filenameExtension:) —— 未知扩展名会得到 dyn.* 动态类型，
-    /// 选择器里会把真实文件全部置灰。
+    /// 不用 UTType(filenameExtension:) —— 未知扩展名会得到 dyn.* 动态类型，选择器里会把真实文件全部置灰。
+    /// 带上 .data 兜底：即使某台设备上 xlsx 的 UTI 解析异常，也不会有文件被置灰。
     static var types: [UTType] {
-        var t: [UTType] = []
+        var t: [UTType] = [.spreadsheet]
         if let a = UTType("org.openxmlformats.spreadsheetml.sheet") { t.append(a) }
         if let b = UTType("com.microsoft.excel.xlsx") { t.append(b) }
-        t.append(contentsOf: [.spreadsheet, .data])
+        t.append(.data)
         return t
     }
 
