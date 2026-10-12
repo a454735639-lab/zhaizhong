@@ -129,19 +129,30 @@ struct FeedRow: View {
     }
     private var unfiled: Int { max(0, record.docs.count - filed) }
 
+    /// 第二行：区域 · 按揭员
+    private var line2: String {
+        [record.region, record.agent].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// 第三行：档案编号 · 柜子编号 · 进件时间
+    private var line3: String {
+        var parts: [String] = []
+        if !record.seq.isEmpty { parts.append("编号 \(record.seq)") }
+        if !record.cabinet.isEmpty { parts.append("柜 \(record.cabinet)") }
+        if !record.intakeDate.isEmpty { parts.append(record.intakeDate) }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             StatusDot(status: record.stockStatus)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    Text(record.name).font(.subheadline.weight(.semibold))
-                    if !record.seq.isEmpty {
-                        Text("#\(record.seq)").font(.caption2).foregroundStyle(Theme.sub)
-                    }
+                Text(record.name).font(.subheadline.weight(.semibold))
+                if !line2.isEmpty {
+                    Text(line2).font(.caption2).foregroundStyle(Theme.sub).lineLimit(1)
                 }
-                if !record.region.isEmpty || !record.agent.isEmpty || !record.cabinet.isEmpty {
-                    Text([record.region, record.agent, record.cabinet].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.caption2).foregroundStyle(Theme.sub).lineLimit(1)
+                if !line3.isEmpty {
+                    Text(line3).font(.caption2).foregroundStyle(Theme.sub).lineLimit(1)
                 }
             }
             Spacer()
@@ -271,7 +282,7 @@ struct DetailHero: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
