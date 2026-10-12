@@ -275,29 +275,6 @@ struct DetailHero: View {
     }
 }
 
-struct MissingBlock: View {
-    let items: [(name: String, value: String)]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("缺件 / 异常 \(items.count) 项", systemImage: "exclamationmark.triangle.fill")
-                .font(.caption.weight(.bold)).foregroundStyle(Theme.red)
-            ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-                HStack {
-                    Text(it.name).font(.caption)
-                    Spacer()
-                    Text(it.value.isEmpty ? "未归档" : it.value)
-                        .font(.caption).fontWeight(.medium).foregroundStyle(Theme.red)
-                }
-                .foregroundStyle(Color(red: 0.4, green: 0.24, blue: 0.22))
-            }
-        }
-        .padding(11)
-        .background(Color.red.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.red.opacity(0.2), lineWidth: 1))
-    }
-}
-
 struct InfoGrid: View {
     let items: [(String, String)]
     private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]

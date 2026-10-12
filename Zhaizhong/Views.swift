@@ -269,19 +269,24 @@ struct RecordDetailView: View {
             .filter { !$0.1.isEmpty }
     }
 
-    /// 异常材料（漏签/未按手印）+ 未归档材料，置顶显示
+    /// 异常材料（漏签/未按手印/错）—— 排在已归档材料之后
+    private var anomalyItems: [(name: String, value: String)] {
+        zip(DocCatalog.names, record.docs).compactMap { name, val in
+            DocCatalog.isAnomaly(val) ? (name, val) : nil
+        }
+    }
+
+    /// 未归档（缺件）—— 排在最后
     private var missingItems: [(name: String, value: String)] {
         zip(DocCatalog.names, record.docs).compactMap { name, val in
-            if DocCatalog.isAnomaly(val) { return (name, val) }
-            if !DocCatalog.isFiled(val) { return (name, "") }
-            return nil
+            (!DocCatalog.isFiled(val) && !DocCatalog.isAnomaly(val)) ? (name, "") : nil
         }
     }
 
     private var filedPairs: [DocItem] {
         zip(DocCatalog.names, record.docs)
             .enumerated()
-            .filter { DocCatalog.isFiled($0.element.1) }
+            .filter { DocCatalog.isFiled($0.element.1) && !DocCatalog.isAnomaly($0.element.1) }
             .map { DocItem(id: $0.offset, name: $0.element.0, value: $0.element.1) }
     }
 
@@ -292,15 +297,6 @@ struct RecordDetailView: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-            }
-
-            if !missingItems.isEmpty {
-                Section {
-                    MissingBlock(items: missingItems)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                }
             }
 
             Section("基本信息") {
@@ -317,7 +313,32 @@ struct RecordDetailView: View {
                         Text(item.name).font(.subheadline)
                         Spacer()
                         Text(item.value).font(.subheadline).fontWeight(.medium)
-                            .foregroundStyle(DocCatalog.isAnomaly(item.value) ? Theme.amber : .secondary)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            if !anomalyItems.isEmpty {
+                Section("异常材料 · \(anomalyItems.count) 项") {
+                    ForEach(Array(anomalyItems.enumerated()), id: \.offset) { _, item in
+                        HStack {
+                            Text(item.name).font(.subheadline)
+                            Spacer()
+                            Text(item.value).font(.subheadline).fontWeight(.medium)
+                                .foregroundStyle(Theme.amber)
+                        }
+                    }
+                }
+            }
+
+            if !missingItems.isEmpty {
+                Section("缺件 · \(missingItems.count) 项") {
+                    ForEach(Array(missingItems.enumerated()), id: \.offset) { _, item in
+                        HStack {
+                            Text(item.name).font(.subheadline)
+                            Spacer()
+                            Text("未归档").font(.subheadline).foregroundStyle(Theme.red)
+                        }
                     }
                 }
             }
@@ -655,8 +676,8 @@ struct RegionStatsView: View {
                         .listRowSeparator(.hidden)
                     }
 
-                    Section("区域 Top 5") {
-                        ForEach(Array(Array(stats.prefix(5)).enumerated()), id: \.offset) { _, s in
+                    Section("区域 Top 10") {
+                        ForEach(Array(Array(stats.prefix(10)).enumerated()), id: \.offset) { _, s in
                             RankRow(label: s.region, value: s.total,
                                     maxValue: stats.first?.total ?? 1)
                         }
