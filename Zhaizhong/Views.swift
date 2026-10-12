@@ -232,13 +232,17 @@ struct FilterSheet: View {
         Button {
             isOn.wrappedValue.toggle()
         } label: {
-            HStack {
+            HStack(spacing: 10) {
                 Image(systemName: isOn.wrappedValue ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
                     .foregroundStyle(isOn.wrappedValue ? Theme.accent : Color.secondary)
                 Text(name.isEmpty ? "（空）" : name).foregroundStyle(.primary)
-                Spacer()
+                Spacer(minLength: 8)
                 Text("\(count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
+            // 整行可点：撑满宽度 + 44pt 最小高度
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

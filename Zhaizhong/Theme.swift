@@ -54,17 +54,17 @@ struct FilterChips: View {
     @EnvironmentObject var store: Store
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
-                chip("全部", n: store.dataset.records.count, on: !store.isFiltering && store.query.isEmpty) {
-                    store.clearFilters()
-                }
-                statusChip("在库")
-                statusChip("已结清")
-                chip("异常", n: store.anomalyCount, on: store.onlyAnomaly) { store.onlyAnomaly.toggle() }
+        // 只有 4 个 chip，不用横向滚动 —— 放在 ScrollView 里会导致「第一下点击被滚动吃掉」
+        HStack(spacing: 7) {
+            chip("全部", n: store.dataset.records.count, on: !store.isFiltering && store.query.isEmpty) {
+                store.clearFilters()
             }
-            .padding(.horizontal, 16)
+            statusChip("在库")
+            statusChip("已结清")
+            chip("异常", n: store.anomalyCount, on: store.onlyAnomaly) { store.onlyAnomaly.toggle() }
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 16)
     }
 
     private func statusChip(_ s: String) -> some View {
@@ -81,10 +81,12 @@ struct FilterChips: View {
                 Text(label).font(.footnote.weight(on ? .semibold : .regular))
                 Text("\(n)").font(.caption2).opacity(0.6)
             }
-            .padding(.horizontal, 10).padding(.vertical, 5)
+            .padding(.horizontal, 11).padding(.vertical, 8)
+            .frame(minHeight: 38)
             .background(on ? Theme.accent : Color(uiColor: .secondarySystemBackground),
                         in: RoundedRectangle(cornerRadius: 8))
             .foregroundStyle(on ? .white : .primary)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -134,12 +136,12 @@ struct FeedRow: View {
         [record.region, record.agent].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// 第三行：档案编号 · 柜子编号 · 进件时间
+    /// 第三行：档案编号 · 柜子编号 · 进件日期
     private var line3: String {
         var parts: [String] = []
-        if !record.seq.isEmpty { parts.append("编号 \(record.seq)") }
+        if !record.seq.isEmpty { parts.append("档案编号 \(record.seq)") }
         if !record.cabinet.isEmpty { parts.append("柜 \(record.cabinet)") }
-        if !record.intakeDate.isEmpty { parts.append(record.intakeDate) }
+        if !record.intakeDate.isEmpty { parts.append("进件日期 \(record.intakeDate)") }
         return parts.joined(separator: " · ")
     }
 
