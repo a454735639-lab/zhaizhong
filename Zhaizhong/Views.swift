@@ -343,7 +343,7 @@ struct RecordDetailView: View {
     @State private var shareURL: URL?
 
     private var basic: [(String, String)] {
-        [("序号", record.seq), ("姓名", record.name), ("区域", record.region),
+        [("档案编号", record.seq), ("姓名", record.name), ("区域", record.region),
          ("按揭员", record.agent), ("区域总", record.regionHead),
          ("在库状态", record.stockStatus), ("进件时间", record.intakeDate),
          ("档案状态", record.fileStatus), ("柜子编号", record.cabinet),
