@@ -265,7 +265,7 @@ struct RecordDetailView: View {
     private var infoItems: [(String, String)] {
         [("档案编号", record.seq), ("区域", record.region), ("按揭员", record.agent),
          ("区域总", record.regionHead), ("在库状态", record.stockStatus), ("进件时间", record.intakeDate),
-         ("档案状态", record.fileStatus), ("柜子编号", record.cabinet), ("结清日期", record.settleDate)]
+         ("档案状态", record.fileStatus), ("柜子编号", record.cabinet)]
             .filter { !$0.1.isEmpty }
     }
 
