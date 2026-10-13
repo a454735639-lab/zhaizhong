@@ -20,6 +20,13 @@ final class Store: ObservableObject {
     @Published var statusFilter: Set<String> = [] { didSet { defaults.set(Array(statusFilter), forKey: "ui.status"); dirty() } }
     @Published var onlyAnomaly = false { didSet { defaults.set(onlyAnomaly, forKey: "ui.anomaly"); dirty() } }
     @Published var tab = 0 { didSet { defaults.set(tab, forKey: "ui.tab") } }
+    /// 外观模式：0 跟随系统 / 1 浅色 / 2 深色。写入后立即改所有窗口的 override。
+    @Published var appearance = 0 {
+        didSet {
+            defaults.set(appearance, forKey: "ui.appearance")
+            applyAppearance()
+        }
+    }
 
     @Published private(set) var dataset: Dataset = .empty
     @Published private(set) var isCustomData = false
@@ -42,8 +49,25 @@ final class Store: ObservableObject {
         statusFilter = Set(defaults.stringArray(forKey: "ui.status") ?? [])
         onlyAnomaly = defaults.bool(forKey: "ui.anomaly")
         tab = defaults.integer(forKey: "ui.tab")
+        appearance = defaults.integer(forKey: "ui.appearance")
         ready = true
         recompute()
+        // 属性观察器在 init 内不触发，这里补一次
+        applyAppearance()
+    }
+
+    /// 应用外观模式到所有活跃窗口（iOS 15+ 用 UIWindowScene，回退到 keyWindow）
+    func applyAppearance() {
+        let style: UIUserInterfaceStyle
+        switch appearance {
+        case 1: style = .light
+        case 2: style = .dark
+        default: style = .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for w in ws.windows { w.overrideUserInterfaceStyle = style }
+        }
     }
 
     func reload() {

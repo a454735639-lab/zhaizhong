@@ -4,15 +4,26 @@ import UIKit
 // MARK: - 配色（第二版：深底 + 墨绿）
 
 enum Theme {
-    static let accent = Color(red: 0.055, green: 0.624, blue: 0.431)   // #0e9f6e
-    static let accentSoft = Color(red: 0.086, green: 0.71, blue: 0.514) // #15b583
+    /// 深色模式下提亮，保证在深底上可读（WCAG AA 4.5:1）
+    static let accent = dyn(light: (0.055, 0.624, 0.431), dark: (0.20, 0.83, 0.60))   // #0e9f6e
+    static let accentSoft = dyn(light: (0.086, 0.71, 0.514), dark: (0.30, 0.88, 0.68)) // #15b583
     static let panel = Color(uiColor: .systemGroupedBackground)
     static let card = Color(uiColor: .secondarySystemGroupedBackground)
     static let line = Color(uiColor: .separator).opacity(0.4)
-    static let ink = Color(red: 0.08, green: 0.17, blue: 0.14)
+    /// 深色模式下改用浅色，否则落在深灰卡片上看不清
+    static let ink = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.92, green: 0.95, blue: 0.94, alpha: 1)
+        : UIColor(red: 0.08, green: 0.17, blue: 0.14, alpha: 1) })
     static let sub = Color(uiColor: .tertiaryLabel)
-    static let amber = Color(red: 0.91, green: 0.57, blue: 0.16)
-    static let red = Color(red: 0.85, green: 0.33, blue: 0.29)
+    static let amber = dyn(light: (0.91, 0.57, 0.16), dark: (1.0, 0.70, 0.30))
+    static let red = dyn(light: (0.85, 0.33, 0.29), dark: (1.0, 0.45, 0.42))
+
+    /// 亮/暗两套 RGB 的 UIColor 动态色
+    private static func dyn(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+            ? UIColor(red: dark.0, green: dark.1, blue: dark.2, alpha: 1)
+            : UIColor(red: light.0, green: light.1, blue: light.2, alpha: 1) })
+    }
 
     static var accentGradient: LinearGradient {
         LinearGradient(colors: [accent, accentSoft], startPoint: .topLeading, endPoint: .bottomTrailing)

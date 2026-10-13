@@ -85,7 +85,7 @@ struct RecordListView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Theme.panel)
-            .navigationTitle("债重")
+            .navigationTitle("合同档案")
             .navigationBarTitleDisplayMode(.inline)
             // 搜索栏 + 状态快筛固定顶部，不随列表滚动
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -558,6 +558,16 @@ struct DataView: View {
                     .disabled(store.dataset.records.isEmpty)
                 } header: {
                     Text("导出 / 清空")
+                }
+
+                Section {
+                    Picker("外观模式", selection: $store.appearance) {
+                        Text("跟随系统").tag(0)
+                        Text("浅色").tag(1)
+                        Text("深色").tag(2)
+                    }
+                } header: {
+                    Text("外观")
                 }
 
                 Section {
