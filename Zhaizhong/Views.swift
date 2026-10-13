@@ -275,6 +275,12 @@ struct RecordDetailView: View {
     @State private var shareURL: URL?
     @State private var heroHidden = false
 
+    /// 导航栏标题：hero 划出后显示姓名，超过 6 字截断
+    private var navTitle: String {
+        let n = record.name
+        return n.count > 6 ? String(n.prefix(6)) + "…" : n
+    }
+
     private var infoItems: [(String, String)] {
         [("档案编号", record.seq), ("区域", record.region), ("按揭员", record.agent),
          ("区域总", record.regionHead), ("在库状态", record.stockStatus), ("进件时间", record.intakeDate),
