@@ -344,8 +344,6 @@ struct RecordDetailView: View {
     @State private var shareURL: URL?
     @State private var heroHidden = false
     @State private var showMissing = false
-    /// 临时：探针实时读数（验证通过后删）
-    @State private var probeDist: CGFloat = .nan
 
     /// 导航栏标题：hero 划出后显示姓名，超过 6 字截断
     private var navTitle: String {
@@ -391,11 +389,10 @@ struct RecordDetailView: View {
                         // UIKit 探针：紧贴绿卡底边，KVO 监听滚动。dist<0 即整卡划出。
                         ScrollProbe(onChange: { d in
                             DispatchQueue.main.async {
-                                probeDist = d
                                 let hidden = d < 0
                                 if hidden != heroHidden { heroHidden = hidden }
                             }
-                        }, onLog: { m in store.noteImport(m) })
+                        })
                             .frame(height: 1)
                     }
                     .padding(.horizontal, 16)
@@ -455,16 +452,6 @@ struct RecordDetailView: View {
             .padding(.bottom, 24)
         }
         .background(Theme.panel)
-        // 临时调试条（验证通过后删）
-        .overlay(alignment: .top) {
-            Text(probeDist.isNaN ? "probe —" : "probe \(Int(probeDist))")
-                .font(.caption2.monospaced())
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(.black.opacity(0.75), in: Capsule())
-                .foregroundStyle(.white)
-                .padding(.top, 2)
-                .allowsHitTesting(false)
-        }
         .navigationTitle(heroHidden ? navTitle : "客户详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

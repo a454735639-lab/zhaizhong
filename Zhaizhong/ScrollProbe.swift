@@ -12,8 +12,6 @@ import UIKit
 struct ScrollProbe: UIViewRepresentable {
     /// 滚动时回调（主线程）
     let onChange: (CGFloat) -> Void
-    /// 诊断日志（可选）：首次挂载、节流后的滚动采样
-    var onLog: ((String) -> Void)? = nil
 
     func makeUIView(context: Context) -> UIView {
         let v = UIView(frame: .zero)
@@ -25,43 +23,31 @@ struct ScrollProbe: UIViewRepresentable {
 
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.onChange = onChange
-        context.coordinator.onLog = onLog
         context.coordinator.attach()
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onChange: onChange, onLog: onLog) }
+    func makeCoordinator() -> Coordinator { Coordinator(onChange: onChange) }
 
     final class Coordinator: NSObject {
         weak var view: UIView?
         private weak var scrollView: UIScrollView?
         var onChange: (CGFloat) -> Void
-        var onLog: ((String) -> Void)?
         private var obs: NSKeyValueObservation?
-        private var ticks = 0
-        private var attached = false
 
-        init(onChange: @escaping (CGFloat) -> Void, onLog: ((String) -> Void)?) {
+        init(onChange: @escaping (CGFloat) -> Void) {
             self.onChange = onChange
-            self.onLog = onLog
         }
 
         /// 找到宿主 UIScrollView 并挂上 KVO。视图还没进层级时延后到下一个 runloop 再试。
         func attach() {
-            guard obs == nil, let v = view else { return }
+            guard obs == nil, view != nil else { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self, let v = self.view else { return }
-                guard let sv = Self.findScrollView(from: v) else {
-                    if !self.attached {
-                        self.attached = true
-                        self.onLog?("✗ probe 未找到宿主 UIScrollView")
-                    }
-                    return
-                }
+                guard let sv = Self.findScrollView(from: v) else { return }
                 self.scrollView = sv
                 self.obs = sv.observe(\.contentOffset, options: [.new, .initial]) { [weak self] _, _ in
                     self?.report()
                 }
-                self.onLog?("✓ probe 已挂上 \(type(of: sv))")
             }
         }
 
@@ -70,13 +56,7 @@ struct ScrollProbe: UIViewRepresentable {
             // convert 到 scrollView 坐标系 = 内容坐标系（bounds.origin 就是 contentOffset）
             let f = v.convert(v.bounds, to: sv)
             let visibleTop = sv.contentOffset.y + sv.adjustedContentInset.top
-            let dist = f.maxY - visibleTop
-
-            ticks += 1
-            if ticks <= 3 || ticks % 25 == 0 {
-                onLog?("probe #\(ticks) dist=\(Int(dist))")
-            }
-            onChange(dist)
+            onChange(f.maxY - visibleTop)
         }
 
         private static func findScrollView(from v: UIView) -> UIScrollView? {
