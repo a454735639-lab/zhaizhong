@@ -268,12 +268,16 @@ struct RecordHeaderCard: View {
                         .foregroundStyle(.white)
                 }
                 if !record.seq.isEmpty {
-                    Text("档案编号 ").font(.caption2).foregroundStyle(.white.opacity(0.78))
-                        + Text(record.seq).font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text("档案编号").font(.caption2).foregroundStyle(.white.opacity(0.78))
+                        Text(record.seq).font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    }
                 }
                 if !record.cabinet.isEmpty {
-                    Text("柜 ").font(.caption2).foregroundStyle(.white.opacity(0.78))
-                        + Text(record.cabinet).font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text("柜").font(.caption2).foregroundStyle(.white.opacity(0.78))
+                        Text(record.cabinet).font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    }
                 }
                 Spacer(minLength: 0)
             }
