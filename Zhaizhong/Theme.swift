@@ -126,10 +126,10 @@ struct StatStrip: View {
 struct FeedRow: View {
     let record: Record
 
-    private var filed: Int {
-        record.docs.filter { DocCatalog.isFiled($0) && !DocCatalog.isAnomaly($0) }.count
+    /// 异常材料数（漏签/未按手印/错）
+    private var anomaly: Int {
+        record.docs.filter { DocCatalog.isAnomaly($0) }.count
     }
-    private var unfiled: Int { max(0, record.docs.count - filed) }
 
     /// 第二行：区域 · 按揭员
     private var line2: String {
@@ -158,15 +158,12 @@ struct FeedRow: View {
                 }
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 1) {
-                Text("归档 \(filed)/\(record.docs.count)")
+            if anomaly > 0 {
+                Text("异常 \(anomaly)")
                     .font(.caption2).fontWeight(.semibold)
-                    .foregroundStyle(unfiled > 0 ? Theme.amber : Theme.accent)
-                if unfiled > 0 {
-                    Text("缺 \(unfiled)").font(.caption2).foregroundStyle(Theme.red)
-                } else {
-                    Text("完整").font(.caption2).foregroundStyle(Theme.sub)
-                }
+                    .foregroundStyle(Theme.red)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Theme.red.opacity(0.10), in: Capsule())
             }
         }
         .padding(.vertical, 8)

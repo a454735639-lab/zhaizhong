@@ -260,11 +260,20 @@ struct FilterSheet: View {
 
 // MARK: - 详情
 
+/// 详情页 hero 底边的 y 位置（用于导航栏标题切换）
+struct HeroBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = .greatestFiniteMagnitude
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 struct RecordDetailView: View {
     @EnvironmentObject var store: Store
     let record: Record
     @State private var showShare = false
     @State private var shareURL: URL?
+    @State private var heroHidden = false
 
     private var infoItems: [(String, String)] {
         [("档案编号", record.seq), ("区域", record.region), ("按揭员", record.agent),
@@ -301,6 +310,13 @@ struct RecordDetailView: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
+                    // 读 hero 底边位置：完全划出屏幕后导航栏标题切成客户姓名
+                    .background(GeometryReader { geo in
+                        Color.clear.preference(
+                            key: HeroBottomKey.self,
+                            value: geo.frame(in: .named("detailScroll")).maxY
+                        )
+                    })
             }
 
             Section("基本信息") {
@@ -348,7 +364,16 @@ struct RecordDetailView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("客户详情")
+        .coordinateSpace(name: "detailScroll")
+        .onPreferenceChange(HeroBottomKey.self) { y in
+            // 顶部安全区高度以内 = hero 已完全划出
+            let threshold: CGFloat = 24
+            let hidden = y < threshold
+            if hidden != heroHidden {
+                withAnimation(.easeInOut(duration: 0.15)) { heroHidden = hidden }
+            }
+        }
+        .navigationTitle(heroHidden ? navTitle : "客户详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
