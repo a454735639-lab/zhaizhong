@@ -344,7 +344,7 @@ struct RecordDetailView: View {
     @State private var shareURL: URL?
     @State private var heroHidden = false
     @State private var heroHeight: CGFloat = 0
-    @State private var topY: CGFloat = 0
+    @State private var topY: CGFloat = .nan
     @State private var showMissing = false
 
     /// 导航栏标题：hero 划出后显示姓名，超过 6 字截断
@@ -386,11 +386,13 @@ struct RecordDetailView: View {
             VStack(spacing: 0) {
                 // 零高哨兵：读滚动偏移。不用 PreferenceKey —— GeometryReader 自己回写 @State。
                 GeometryReader { geo in
+                    let y = geo.frame(in: .global).minY
                     Color.clear
-                        .onAppear { topY = geo.frame(in: .global).minY }
-                        .onChange(of: geo.frame(in: .global).minY) { y in
-                            let off = topY - y
-                            let hidden = off > heroHeight + 4
+                        // 基准值只捕获一次：滚动时 onAppear 若重入不得覆盖
+                        .onAppear { if topY.isNaN { topY = y } }
+                        .onChange(of: y) { ny in
+                            guard !topY.isNaN, heroHeight > 0 else { return }
+                            let hidden = (topY - ny) > heroHeight + 4
                             if hidden != heroHidden {
                                 withAnimation(.easeInOut(duration: 0.15)) { heroHidden = hidden }
                             }
@@ -403,7 +405,9 @@ struct RecordDetailView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 4)
                     .background(GeometryReader { g in
-                        Color.clear.onAppear { heroHeight = g.size.height }
+                        Color.clear.onAppear {
+                            if heroHeight == 0 { heroHeight = g.size.height }
+                        }
                     })
 
                 SectionHead(text: "基本信息")
