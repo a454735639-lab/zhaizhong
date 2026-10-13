@@ -61,7 +61,7 @@ struct RecordListView: View {
                         Section {
                             EmptyHint(icon: "magnifyingglass",
                                       title: "没有匹配记录",
-                                      message: store.isFiltering ? "换个姓名或清除筛选试试" : "输入姓名开始搜索")
+                                      message: store.isFiltering ? "换个姓名/编号或清除筛选试试" : "输入姓名或档案编号开始搜索")
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
                         }
