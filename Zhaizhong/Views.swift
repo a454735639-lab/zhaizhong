@@ -536,7 +536,7 @@ struct DataView: View {
                 }
 
                 Section {
-                    Label("搜索只匹配客户姓名", systemImage: "magnifyingglass")
+                    Label("搜索匹配客户姓名或档案编号", systemImage: "magnifyingglass")
                     Label("筛选支持状态 / 区域 / 材料异常", systemImage: "line.3.horizontal.decrease.circle")
                     Label("数据全部离线，不联网、不上传", systemImage: "lock.shield")
                 } header: {
