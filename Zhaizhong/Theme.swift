@@ -147,9 +147,18 @@ struct FeedRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            StatusDot(status: record.stockStatus)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(record.name).font(.subheadline.weight(.semibold))
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(record.name).font(.subheadline.weight(.semibold))
+                    Text(record.stockStatus)
+                        .font(.caption2).fontWeight(.semibold)
+                        .foregroundStyle(StatusColor.color(record.stockStatus))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(
+                            StatusColor.color(record.stockStatus).opacity(0.12),
+                            in: Capsule()
+                        )
+                }
                 if !line2.isEmpty {
                     Text(line2).font(.caption2).foregroundStyle(Theme.sub).lineLimit(1)
                 }

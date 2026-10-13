@@ -268,6 +268,14 @@ struct HeroBottomKey: PreferenceKey {
     }
 }
 
+/// 列表顶边的 y 位置
+struct ListTopKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 struct RecordDetailView: View {
     @EnvironmentObject var store: Store
     let record: Record
@@ -316,11 +324,11 @@ struct RecordDetailView: View {
                     .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-                    // 读 hero 底边位置：完全划出屏幕后导航栏标题切成客户姓名
+                    // 读 hero 底边位置（全局坐标）：完全划出可视区后导航栏标题切成客户姓名
                     .background(GeometryReader { geo in
                         Color.clear.preference(
                             key: HeroBottomKey.self,
-                            value: geo.frame(in: .named("detailScroll")).maxY
+                            value: geo.frame(in: .global).maxY
                         )
                     })
             }
@@ -370,14 +378,18 @@ struct RecordDetailView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .coordinateSpace(name: "detailScroll")
+        .background(GeometryReader { geo in
+            Color.clear.preference(key: ListTopKey.self, value: geo.frame(in: .global).minY)
+        })
         .onPreferenceChange(HeroBottomKey.self) { y in
-            // 顶部安全区高度以内 = hero 已完全划出
-            let threshold: CGFloat = 24
-            let hidden = y < threshold
+            // hero 底边越过列表顶边 = 已完全划出可视区
+            let hidden = y <= listTopY + 1
             if hidden != heroHidden {
                 withAnimation(.easeInOut(duration: 0.15)) { heroHidden = hidden }
             }
+        }
+        .onPreferenceChange(ListTopKey.self) { v in
+            if abs(v - listTopY) > 0.5 { listTopY = v }
         }
         .navigationTitle(heroHidden ? navTitle : "客户详情")
         .navigationBarTitleDisplayMode(.inline)
