@@ -251,61 +251,90 @@ struct RankRow: View {
 
 struct RecordHeaderCard: View {
     let record: Record
+    /// 网格字段（不含档案状态）
     let items: [(String, String)]
+    /// 底部整行的档案状态
+    var fileStatus: String = ""
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
+            // 第一层：姓名 + 在库状态（状态靠右）
+            HStack(alignment: .center, spacing: 8) {
                 Text(record.name)
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 6)
                 if !record.stockStatus.isEmpty {
                     Text(record.stockStatus)
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(.white.opacity(0.22), in: Capsule())
                         .foregroundStyle(.white)
+                        .fixedSize()
                 }
+            }
+            .padding(.horizontal, 14).padding(.top, 12)
+
+            // 第二层：档案编号 + 柜（跟随姓名这一信息组）
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
                 if !record.seq.isEmpty {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text("档案编号").font(.caption2).foregroundStyle(.white.opacity(0.78))
-                        Text(record.seq).font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("档案编号").font(.system(size: 12)).foregroundStyle(.white.opacity(0.78))
+                        Text(record.seq).font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
                     }
                 }
                 if !record.cabinet.isEmpty {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text("柜").font(.caption2).foregroundStyle(.white.opacity(0.78))
-                        Text(record.cabinet).font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text("柜").font(.system(size: 12)).foregroundStyle(.white.opacity(0.78))
+                        Text(record.cabinet).font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14).padding(.top, 12)
+            .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 11)
 
             Rectangle()
                 .fill(.white.opacity(0.18))
                 .frame(height: 1)
-                .padding(.horizontal, 14).padding(.top, 9)
+                .padding(.horizontal, 14)
 
+            // 2×2 网格：区域 / 按揭员 / 区域总 / 进件时间
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14),
                                 GridItem(.flexible(), spacing: 14)],
-                      alignment: .leading, spacing: 5) {
+                      alignment: .leading, spacing: 9) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-                    VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 1) {
                         Text(it.0)
-                            .font(.system(size: 9))
-                            .foregroundStyle(.white.opacity(0.72))
-                            .textCase(.uppercase)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.88))
                         Text(it.1.isEmpty ? "—" : it.1)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 9).padding(.bottom, 11)
+            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8)
+
+            // 末行整行：档案状态
+            if !fileStatus.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("档案状态")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.88))
+                    Text(fileStatus)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14).padding(.top, 7).padding(.bottom, 11)
+                .overlay(alignment: .top) {
+                    Rectangle().fill(.white.opacity(0.14)).frame(height: 1).padding(.horizontal, 14)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

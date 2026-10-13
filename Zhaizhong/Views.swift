@@ -343,9 +343,9 @@ struct RecordDetailView: View {
     @State private var showShare = false
     @State private var shareURL: URL?
     @State private var heroHidden = false
-    @State private var heroHeight: CGFloat = 0
-    @State private var topY: CGFloat = .nan
     @State private var showMissing = false
+    /// 临时：探针实时读数（验证通过后删）
+    @State private var probeDist: CGFloat = .nan
 
     /// 导航栏标题：hero 划出后显示姓名，超过 6 字截断
     private var navTitle: String {
@@ -353,11 +353,10 @@ struct RecordDetailView: View {
         return n.count > 6 ? String(n.prefix(6)) + "…" : n
     }
 
-    /// 卡片网格字段（档案编号/在库状态/柜子编号已在首行，不重复）
+    /// 卡片 2×2 网格字段（档案编号/在库状态/柜子在首行；档案状态收在卡片末行）
     private var infoItems: [(String, String)] {
         [("区域", record.region), ("按揭员", record.agent),
-         ("区域总", record.regionHead), ("进件时间", record.intakeDate),
-         ("档案状态", record.fileStatus)]
+         ("区域总", record.regionHead), ("进件时间", record.intakeDate)]
             .filter { !$0.1.isEmpty }
     }
 
@@ -387,31 +386,21 @@ struct RecordDetailView: View {
             VStack(spacing: 0) {
                 SectionHead(text: "基本信息")
 
-                // 零高哨兵：紧贴绿卡上沿，读滚动偏移。不用 PreferenceKey —— GeometryReader 自己回写 @State。
-                GeometryReader { geo in
-                    let y = geo.frame(in: .global).minY
-                    Color.clear
-                        // 基准值只捕获一次：滚动时 onAppear 若重入不得覆盖
-                        .onAppear { if topY.isNaN { topY = y } }
-                        .onChange(of: y) { ny in
-                            guard !topY.isNaN, heroHeight > 0 else { return }
-                            let hidden = (topY - ny) > heroHeight + 4
-                            if hidden != heroHidden {
-                                withAnimation(.easeInOut(duration: 0.15)) { heroHidden = hidden }
+                RecordHeaderCard(record: record, items: infoItems, fileStatus: record.fileStatus)
+                    .background(alignment: .bottom) {
+                        // UIKit 探针：紧贴绿卡底边，KVO 监听滚动。dist<0 即整卡划出。
+                        ScrollProbe(onChange: { d in
+                            DispatchQueue.main.async {
+                                probeDist = d
+                                let hidden = d < 0
+                                if hidden != heroHidden { heroHidden = hidden }
                             }
-                        }
-                }
-                .frame(height: 0)
-
-                RecordHeaderCard(record: record, items: infoItems)
+                        }, onLog: { m in store.noteImport(m) })
+                            .frame(height: 1)
+                    }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 4)
-                    .background(GeometryReader { g in
-                        Color.clear.onAppear {
-                            if heroHeight == 0 { heroHeight = g.size.height }
-                        }
-                    })
 
                 SectionHead(text: "已归档材料 · \(filedPairs.count) 项")
                 VStack(spacing: 0) {
@@ -466,6 +455,16 @@ struct RecordDetailView: View {
             .padding(.bottom, 24)
         }
         .background(Theme.panel)
+        // 临时调试条（验证通过后删）
+        .overlay(alignment: .top) {
+            Text(probeDist.isNaN ? "probe —" : "probe \(Int(probeDist))")
+                .font(.caption2.monospaced())
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(.black.opacity(0.75), in: Capsule())
+                .foregroundStyle(.white)
+                .padding(.top, 2)
+                .allowsHitTesting(false)
+        }
         .navigationTitle(heroHidden ? navTitle : "客户详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
