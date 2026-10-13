@@ -282,6 +282,7 @@ struct RecordDetailView: View {
     @State private var showShare = false
     @State private var shareURL: URL?
     @State private var heroHidden = false
+    @State private var listTopY: CGFloat = 0
 
     /// 导航栏标题：hero 划出后显示姓名，超过 6 字截断
     private var navTitle: String {
