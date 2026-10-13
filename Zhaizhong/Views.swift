@@ -263,14 +263,6 @@ struct FilterSheet: View {
 
 // MARK: - 详情
 
-/// 详情页 hero 底边的 y 位置（用于导航栏标题切换）
-struct HeroBottomKey: PreferenceKey {
-    static var defaultValue: CGFloat = .greatestFiniteMagnitude
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
 /// 详情页一行「名称 —— 值」
 private struct DocLine: View {
     let name: String
@@ -289,6 +281,36 @@ private struct DocLine: View {
         .overlay(alignment: .bottom) {
             if !isLast { Rectangle().fill(Theme.line).frame(height: 0.5) }
         }
+    }
+}
+
+/// 可折叠小节标题（点击展开/收起）
+private struct CollapsibleHead: View {
+    let text: String
+    @Binding var open: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { open.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Text(text)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.sub)
+                    .textCase(.uppercase)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.sub)
+                    .rotationEffect(.degrees(open ? 180 : 0))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(Color(uiColor: .tertiarySystemFill),
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 6)
     }
 }
 
@@ -321,6 +343,9 @@ struct RecordDetailView: View {
     @State private var showShare = false
     @State private var shareURL: URL?
     @State private var heroHidden = false
+    @State private var heroHeight: CGFloat = 0
+    @State private var topY: CGFloat = 0
+    @State private var showMissing = false
 
     /// 导航栏标题：hero 划出后显示姓名，超过 6 字截断
     private var navTitle: String {
@@ -359,20 +384,27 @@ struct RecordDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                // 零高哨兵：读滚动偏移。不用 PreferenceKey —— GeometryReader 自己回写 @State。
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { topY = geo.frame(in: .global).minY }
+                        .onChange(of: geo.frame(in: .global).minY) { y in
+                            let off = topY - y
+                            let hidden = off > heroHeight + 4
+                            if hidden != heroHidden {
+                                withAnimation(.easeInOut(duration: 0.15)) { heroHidden = hidden }
+                            }
+                        }
+                }
+                .frame(height: 0)
+
                 DetailHero(record: record)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 4)
-
-                // 零高哨兵：紧贴 hero 下沿，作为 VStack 的直接子视图随滚动实时更新。
-                // minY <= 0（越过滚动区顶边）即 hero 已完全划出可视区。
-                GeometryReader { geo in
-                    Color.clear.preference(
-                        key: HeroBottomKey.self,
-                        value: geo.frame(in: .named("detailScroll")).minY
-                    )
-                }
-                .frame(height: 0)
+                    .background(GeometryReader { g in
+                        Color.clear.onAppear { heroHeight = g.size.height }
+                    })
 
                 SectionHead(text: "基本信息")
                 InfoGrid(items: infoItems).padding(.horizontal, 16)
@@ -410,34 +442,26 @@ struct RecordDetailView: View {
                 }
 
                 if !missingItems.isEmpty {
-                    SectionHead(text: "缺件 · \(missingItems.count) 项")
-                    VStack(spacing: 0) {
-                        ForEach(Array(missingItems.enumerated()), id: \.offset) { i, item in
-                            DocLine(name: item.name, value: "未归档", color: Theme.red,
-                                    isLast: i == missingItems.count - 1)
+                    CollapsibleHead(text: "缺件 · \(missingItems.count) 项", open: $showMissing)
+
+                    if showMissing {
+                        VStack(spacing: 0) {
+                            ForEach(Array(missingItems.enumerated()), id: \.offset) { i, item in
+                                DocLine(name: item.name, value: "未归档", color: Theme.red,
+                                        isLast: i == missingItems.count - 1)
+                            }
                         }
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Theme.line, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal, 16)
                     }
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Theme.line, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .padding(.horizontal, 16)
                 }
             }
             .padding(.bottom, 24)
         }
         .background(Theme.panel)
-        .coordinateSpace(name: "detailScroll")
-        .onPreferenceChange(HeroBottomKey.self) { y in
-            guard y != .greatestFiniteMagnitude else { return }
-            // 该回调发生在视图更新周期内，直接写 @State 会被 iOS 静默丢弃 → 挪到下一个 runloop
-            DispatchQueue.main.async {
-                let hidden = y <= 0
-                if hidden != heroHidden {
-                    withAnimation(.easeInOut(duration: 0.15)) { heroHidden = hidden }
-                }
-            }
-        }
         .navigationTitle(heroHidden ? navTitle : "客户详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
