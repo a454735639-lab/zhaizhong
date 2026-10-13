@@ -249,68 +249,62 @@ struct RankRow: View {
 
 // MARK: - 详情 hero / 缺件 / 信息网格
 
-struct DetailHero: View {
+struct RecordHeaderCard: View {
     let record: Record
-
-    private var filed: Int {
-        record.docs.filter { DocCatalog.isFiled($0) && !DocCatalog.isAnomaly($0) }.count
-    }
-    private var pct: Int { record.docs.isEmpty ? 0 : filed * 100 / record.docs.count }
+    let items: [(String, String)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(record.name).font(.title2.weight(.bold)).foregroundStyle(.white)
-                if !record.seq.isEmpty {
-                    Text("#\(record.seq)").font(.caption).foregroundStyle(.white.opacity(0.85))
-                }
-                Text(StatusColor.color(record.stockStatus) == Theme.sub ? record.stockStatus : record.stockStatus)
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(.white.opacity(0.22), in: Capsule())
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(record.name)
+                    .font(.title3.weight(.bold))
                     .foregroundStyle(.white)
-            }
-            if !record.region.isEmpty || !record.agent.isEmpty || !record.cabinet.isEmpty {
-                Text([record.region, "按揭员 " + record.agent, "区域总 " + record.regionHead, record.cabinet]
-                    .filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.white.opacity(0.9))
-            }
-            HStack(spacing: 8) {
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.28))
-                        Capsule().fill(.white).frame(width: g.size.width * CGFloat(pct) / 100)
-                    }
+                    .lineLimit(1)
+                if !record.stockStatus.isEmpty {
+                    Text(record.stockStatus)
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(.white.opacity(0.22), in: Capsule())
+                        .foregroundStyle(.white)
                 }
-                .frame(height: 6)
-                Text("\(pct)%").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                if !record.seq.isEmpty {
+                    Text("档案编号 ").font(.caption2).foregroundStyle(.white.opacity(0.78))
+                        + Text(record.seq).font(.caption2.weight(.bold)).foregroundStyle(.white)
+                }
+                if !record.cabinet.isEmpty {
+                    Text("柜 ").font(.caption2).foregroundStyle(.white.opacity(0.78))
+                        + Text(record.cabinet).font(.caption2.weight(.bold)).foregroundStyle(.white)
+                }
+                Spacer(minLength: 0)
             }
-            Text("材料归档 \(filed)/\(record.docs.count)" + (record.intakeDate.isEmpty ? "" : " · 进件 \(record.intakeDate)"))
-                .font(.caption2).foregroundStyle(.white.opacity(0.9))
+            .padding(.horizontal, 14).padding(.top, 12)
+
+            Rectangle()
+                .fill(.white.opacity(0.18))
+                .frame(height: 1)
+                .padding(.horizontal, 14).padding(.top, 9)
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14),
+                                GridItem(.flexible(), spacing: 14)],
+                      alignment: .leading, spacing: 5) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(it.0)
+                            .font(.system(size: 9))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .textCase(.uppercase)
+                        Text(it.1.isEmpty ? "—" : it.1)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 14).padding(.top, 9).padding(.bottom, 11)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
         .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
-struct InfoGrid: View {
-    let items: [(String, String)]
-    private let columns = [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
-
-    var body: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 9) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(it.0).font(.caption2).foregroundStyle(Theme.sub).textCase(.uppercase)
-                    Text(it.1.isEmpty ? "—" : it.1).font(.subheadline.weight(.medium))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(12)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
     }
 }
 

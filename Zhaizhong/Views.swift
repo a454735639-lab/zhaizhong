@@ -353,10 +353,11 @@ struct RecordDetailView: View {
         return n.count > 6 ? String(n.prefix(6)) + "…" : n
     }
 
+    /// 卡片网格字段（档案编号/在库状态/柜子编号已在首行，不重复）
     private var infoItems: [(String, String)] {
-        [("档案编号", record.seq), ("区域", record.region), ("按揭员", record.agent),
-         ("区域总", record.regionHead), ("在库状态", record.stockStatus), ("进件时间", record.intakeDate),
-         ("档案状态", record.fileStatus), ("柜子编号", record.cabinet)]
+        [("区域", record.region), ("按揭员", record.agent),
+         ("区域总", record.regionHead), ("进件时间", record.intakeDate),
+         ("档案状态", record.fileStatus)]
             .filter { !$0.1.isEmpty }
     }
 
@@ -384,7 +385,9 @@ struct RecordDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                // 零高哨兵：读滚动偏移。不用 PreferenceKey —— GeometryReader 自己回写 @State。
+                SectionHead(text: "基本信息")
+
+                // 零高哨兵：紧贴绿卡上沿，读滚动偏移。不用 PreferenceKey —— GeometryReader 自己回写 @State。
                 GeometryReader { geo in
                     let y = geo.frame(in: .global).minY
                     Color.clear
@@ -400,7 +403,7 @@ struct RecordDetailView: View {
                 }
                 .frame(height: 0)
 
-                DetailHero(record: record)
+                RecordHeaderCard(record: record, items: infoItems)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 4)
@@ -409,9 +412,6 @@ struct RecordDetailView: View {
                             if heroHeight == 0 { heroHeight = g.size.height }
                         }
                     })
-
-                SectionHead(text: "基本信息")
-                InfoGrid(items: infoItems).padding(.horizontal, 16)
 
                 SectionHead(text: "已归档材料 · \(filedPairs.count) 项")
                 VStack(spacing: 0) {
