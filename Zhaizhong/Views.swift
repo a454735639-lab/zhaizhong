@@ -68,9 +68,12 @@ struct RecordListView: View {
                     } else {
                         Section {
                             ForEach(store.results) { r in
-                                NavigationLink(value: r) { FeedRow(record: r) }
-                                    .listRowSeparator(.hidden)
-                                    .listRowBackground(Color.clear)
+                                Button { path.append(r) } label: {
+                                    FeedRow(record: r).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
                             }
                         } header: {
                             Text(store.isFiltering ? "筛选结果 \(store.results.count) 条" : "全部 \(store.results.count) 条")
@@ -268,14 +271,6 @@ struct HeroBottomKey: PreferenceKey {
     }
 }
 
-/// 列表顶边的 y 位置
-struct ListTopKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
 /// 详情页一行「名称 —— 值」
 private struct DocLine: View {
     let name: String
@@ -300,13 +295,23 @@ private struct DocLine: View {
 /// 详情页小节标题
 private struct SectionHead: View {
     let text: String
+    var warn: Bool = false
+
     var body: some View {
-        Text(text)
-            .font(.caption).fontWeight(.semibold)
-            .foregroundStyle(Theme.sub)
-            .textCase(.uppercase)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 6)
+        HStack(spacing: 6) {
+            if warn {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(Theme.red).frame(width: 3, height: 13)
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.caption2).foregroundStyle(Theme.red)
+            }
+            Text(text)
+                .font(warn ? .caption.weight(.bold) : .caption.weight(.semibold))
+                .foregroundStyle(warn ? Theme.red : Theme.sub)
+                .textCase(.uppercase)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 6)
     }
 }
 
@@ -358,13 +363,16 @@ struct RecordDetailView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
                     .padding(.bottom, 4)
-                    // hero 底边位置（命名坐标空间在 ScrollView 里可靠）
-                    .background(GeometryReader { geo in
-                        Color.clear.preference(
-                            key: HeroBottomKey.self,
-                            value: geo.frame(in: .named("detailScroll")).maxY
-                        )
-                    })
+
+                // 零高哨兵：紧贴 hero 下沿，作为 VStack 的直接子视图随滚动实时更新。
+                // minY <= 0（越过滚动区顶边）即 hero 已完全划出可视区。
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: HeroBottomKey.self,
+                        value: geo.frame(in: .named("detailScroll")).minY
+                    )
+                }
+                .frame(height: 0)
 
                 SectionHead(text: "基本信息")
                 InfoGrid(items: infoItems).padding(.horizontal, 16)
@@ -387,7 +395,7 @@ struct RecordDetailView: View {
                 .padding(.horizontal, 16)
 
                 if !anomalyItems.isEmpty {
-                    SectionHead(text: "异常材料 · \(anomalyItems.count) 项")
+                    SectionHead(text: "异常材料 · \(anomalyItems.count) 项", warn: true)
                     VStack(spacing: 0) {
                         ForEach(Array(anomalyItems.enumerated()), id: \.offset) { i, item in
                             DocLine(name: item.name, value: item.value, color: Theme.amber,
@@ -421,10 +429,13 @@ struct RecordDetailView: View {
         .background(Theme.panel)
         .coordinateSpace(name: "detailScroll")
         .onPreferenceChange(HeroBottomKey.self) { y in
-            // hero 底边越过导航栏下方 = 已完全划出可视区
-            let hidden = y < 8
-            if hidden != heroHidden {
-                withAnimation(.easeInOut(duration: 0.15)) { heroHidden = hidden }
+            guard y != .greatestFiniteMagnitude else { return }
+            // 该回调发生在视图更新周期内，直接写 @State 会被 iOS 静默丢弃 → 挪到下一个 runloop
+            DispatchQueue.main.async {
+                let hidden = y <= 0
+                if hidden != heroHidden {
+                    withAnimation(.easeInOut(duration: 0.15)) { heroHidden = hidden }
+                }
             }
         }
         .navigationTitle(heroHidden ? navTitle : "客户详情")
