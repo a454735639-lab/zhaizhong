@@ -136,7 +136,7 @@ struct RecordListView: View {
     private var commandBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.accent)
-            TextField("搜索客户姓名", text: $store.query)
+            TextField("搜索姓名或档案编号", text: $store.query)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
@@ -276,13 +276,46 @@ struct ListTopKey: PreferenceKey {
     }
 }
 
+/// 详情页一行「名称 —— 值」
+private struct DocLine: View {
+    let name: String
+    let value: String
+    var color: Color = .secondary
+    var isLast: Bool = false
+
+    var body: some View {
+        HStack {
+            Text(name).font(.subheadline)
+            Spacer()
+            Text(value).font(.subheadline).fontWeight(.medium).foregroundStyle(color)
+        }
+        .padding(.vertical, 9).padding(.horizontal, 12)
+        .background(Theme.card)
+        .overlay(alignment: .bottom) {
+            if !isLast { Rectangle().fill(Theme.line).frame(height: 0.5) }
+        }
+    }
+}
+
+/// 详情页小节标题
+private struct SectionHead: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.caption).fontWeight(.semibold)
+            .foregroundStyle(Theme.sub)
+            .textCase(.uppercase)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 6)
+    }
+}
+
 struct RecordDetailView: View {
     @EnvironmentObject var store: Store
     let record: Record
     @State private var showShare = false
     @State private var shareURL: URL?
     @State private var heroHidden = false
-    @State private var listTopY: CGFloat = 0
 
     /// 导航栏标题：hero 划出后显示姓名，超过 6 字截断
     private var navTitle: String {
@@ -319,78 +352,80 @@ struct RecordDetailView: View {
     }
 
     var body: some View {
-        List {
-            Section {
+        ScrollView {
+            VStack(spacing: 0) {
                 DetailHero(record: record)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    // 读 hero 底边位置（全局坐标）：完全划出可视区后导航栏标题切成客户姓名
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+                    // hero 底边位置（命名坐标空间在 ScrollView 里可靠）
                     .background(GeometryReader { geo in
                         Color.clear.preference(
                             key: HeroBottomKey.self,
-                            value: geo.frame(in: .global).maxY
+                            value: geo.frame(in: .named("detailScroll")).maxY
                         )
                     })
-            }
 
-            Section("基本信息") {
-                InfoGrid(items: infoItems)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
+                SectionHead(text: "基本信息")
+                InfoGrid(items: infoItems).padding(.horizontal, 16)
 
-            Section("已归档材料 · \(filedPairs.count) 项") {
-                if filedPairs.isEmpty { Text("无").foregroundStyle(.secondary) }
-                ForEach(filedPairs) { item in
-                    HStack {
-                        Text(item.name).font(.subheadline)
-                        Spacer()
-                        Text(item.value).font(.subheadline).fontWeight(.medium)
-                            .foregroundStyle(.secondary)
+                SectionHead(text: "已归档材料 · \(filedPairs.count) 项")
+                VStack(spacing: 0) {
+                    if filedPairs.isEmpty {
+                        Text("无").font(.subheadline).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 9).padding(.horizontal, 12)
+                    }
+                    ForEach(Array(filedPairs.enumerated()), id: \.element.id) { i, item in
+                        DocLine(name: item.name, value: item.value, isLast: i == filedPairs.count - 1)
                     }
                 }
-            }
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Theme.line, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 16)
 
-            if !anomalyItems.isEmpty {
-                Section("异常材料 · \(anomalyItems.count) 项") {
-                    ForEach(Array(anomalyItems.enumerated()), id: \.offset) { _, item in
-                        HStack {
-                            Text(item.name).font(.subheadline)
-                            Spacer()
-                            Text(item.value).font(.subheadline).fontWeight(.medium)
-                                .foregroundStyle(Theme.amber)
+                if !anomalyItems.isEmpty {
+                    SectionHead(text: "异常材料 · \(anomalyItems.count) 项")
+                    VStack(spacing: 0) {
+                        ForEach(Array(anomalyItems.enumerated()), id: \.offset) { i, item in
+                            DocLine(name: item.name, value: item.value, color: Theme.amber,
+                                    isLast: i == anomalyItems.count - 1)
                         }
                     }
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Theme.line, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 16)
                 }
-            }
 
-            if !missingItems.isEmpty {
-                Section("缺件 · \(missingItems.count) 项") {
-                    ForEach(Array(missingItems.enumerated()), id: \.offset) { _, item in
-                        HStack {
-                            Text(item.name).font(.subheadline)
-                            Spacer()
-                            Text("未归档").font(.subheadline).foregroundStyle(Theme.red)
+                if !missingItems.isEmpty {
+                    SectionHead(text: "缺件 · \(missingItems.count) 项")
+                    VStack(spacing: 0) {
+                        ForEach(Array(missingItems.enumerated()), id: \.offset) { i, item in
+                            DocLine(name: item.name, value: "未归档", color: Theme.red,
+                                    isLast: i == missingItems.count - 1)
                         }
                     }
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Theme.line, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 16)
                 }
             }
+            .padding(.bottom, 24)
         }
-        .listStyle(.insetGrouped)
-        .background(GeometryReader { geo in
-            Color.clear.preference(key: ListTopKey.self, value: geo.frame(in: .global).minY)
-        })
+        .background(Theme.panel)
+        .coordinateSpace(name: "detailScroll")
         .onPreferenceChange(HeroBottomKey.self) { y in
-            // hero 底边越过列表顶边 = 已完全划出可视区
-            let hidden = y <= listTopY + 1
+            // hero 底边越过导航栏下方 = 已完全划出可视区
+            let hidden = y < 8
             if hidden != heroHidden {
                 withAnimation(.easeInOut(duration: 0.15)) { heroHidden = hidden }
             }
-        }
-        .onPreferenceChange(ListTopKey.self) { v in
-            if abs(v - listTopY) > 0.5 { listTopY = v }
         }
         .navigationTitle(heroHidden ? navTitle : "客户详情")
         .navigationBarTitleDisplayMode(.inline)

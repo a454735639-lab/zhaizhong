@@ -6,7 +6,7 @@ import UIKit
 enum Theme {
     static let accent = Color(red: 0.055, green: 0.624, blue: 0.431)   // #0e9f6e
     static let accentSoft = Color(red: 0.086, green: 0.71, blue: 0.514) // #15b583
-    static let panel = Color(uiColor: .secondarySystemGroupedBackground)
+    static let panel = Color(uiColor: .systemGroupedBackground)
     static let card = Color(uiColor: .secondarySystemGroupedBackground)
     static let line = Color(uiColor: .separator).opacity(0.4)
     static let ink = Color(red: 0.08, green: 0.17, blue: 0.14)

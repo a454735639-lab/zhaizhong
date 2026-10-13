@@ -72,7 +72,7 @@ final class Store: ObservableObject {
         var inStock = 0, closed = 0, anomaly = 0
 
         for r in dataset.records {
-            let nameHit = !hasQuery || r.name.lowercased().contains(q)
+            let nameHit = !hasQuery || r.name.lowercased().contains(q) || String(r.seq).contains(q)
             let regionHit = !hasRegion || regionFilter.contains(r.region)
             let statusHit = !hasStatus || statusFilter.contains(r.stockStatus)
             let isAnomaly = r.docs.contains(where: DocCatalog.isAnomaly)
