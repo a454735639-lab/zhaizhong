@@ -15,7 +15,19 @@ final class Store: ObservableObject {
     /// 上次退出时的设置（搜索词 / 筛选 / 标签页）持久化在 UserDefaults，重进恢复。
     private let defaults = UserDefaults.standard
 
-    @Published var query = "" { didSet { defaults.set(query, forKey: "ui.query"); dirty() } }
+    /// 输入防抖：连打时只在停顿后重算，避免每个字符都全表扫
+    private var queryTask: Task<Void, Never>?
+    @Published var query = "" {
+        didSet {
+            defaults.set(query, forKey: "ui.query")
+            queryTask?.cancel()
+            queryTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                guard !Task.isCancelled else { return }
+                dirty()
+            }
+        }
+    }
     @Published var regionFilter: Set<String> = [] { didSet { defaults.set(Array(regionFilter), forKey: "ui.region"); dirty() } }
     @Published var statusFilter: Set<String> = [] { didSet { defaults.set(Array(statusFilter), forKey: "ui.status"); dirty() } }
     @Published var onlyAnomaly = false { didSet { defaults.set(onlyAnomaly, forKey: "ui.anomaly"); dirty() } }
@@ -96,10 +108,10 @@ final class Store: ObservableObject {
         var inStock = 0, closed = 0, anomaly = 0
 
         for r in dataset.records {
-            let nameHit = !hasQuery || r.name.lowercased().contains(q) || String(r.seq).contains(q)
+            let nameHit = !hasQuery || r.nameLower.contains(q) || r.seqLower.contains(q)
             let regionHit = !hasRegion || regionFilter.contains(r.region)
             let statusHit = !hasStatus || statusFilter.contains(r.stockStatus)
-            let isAnomaly = r.docs.contains(where: DocCatalog.isAnomaly)
+            let isAnomaly = r.anomalyFlag
             let anomalyHit = !onlyAnomaly || isAnomaly
 
             // 区域/状态计数：按「除自身之外」的条件统计，这样勾一项能看到另一项的剩余分布

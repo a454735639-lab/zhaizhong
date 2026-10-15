@@ -16,6 +16,34 @@ struct Record: Identifiable, Hashable {
     let hasSlash: String
     let missingFlag: String
 
+    /// 预计算缓存：避免每次按键全表重扫 26 项材料、反复 lowercased()
+    let nameLower: String
+    let seqLower: String
+    let anomalyFlag: Bool
+
+    init(id: Int, seq: String, name: String, region: String, agent: String,
+         regionHead: String, stockStatus: String, intakeDate: String,
+         fileStatus: String, docs: [String], cabinet: String,
+         settleDate: String, hasSlash: String, missingFlag: String) {
+        self.id = id
+        self.seq = seq
+        self.name = name
+        self.region = region
+        self.agent = agent
+        self.regionHead = regionHead
+        self.stockStatus = stockStatus
+        self.intakeDate = intakeDate
+        self.fileStatus = fileStatus
+        self.docs = docs
+        self.cabinet = cabinet
+        self.settleDate = settleDate
+        self.hasSlash = hasSlash
+        self.missingFlag = missingFlag
+        self.nameLower = name.lowercased()
+        self.seqLower = seq.lowercased()
+        self.anomalyFlag = docs.contains(where: DocCatalog.isAnomaly)
+    }
+
     /// 还原成 38 列行，用于导出
     var row: [String] {
         [seq, name, region, agent, regionHead, stockStatus, intakeDate, fileStatus]
