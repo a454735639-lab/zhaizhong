@@ -137,24 +137,10 @@ struct StatStrip: View {
 struct FeedRow: View {
     let record: Record
 
-    /// 异常材料数（漏签/未按手印/错）
-    private var anomaly: Int {
-        record.docs.filter { DocCatalog.isAnomaly($0) }.count
-    }
-
-    /// 第二行：区域 · 按揭员
-    private var line2: String {
-        [record.region, record.agent].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    /// 第三行：档案编号 · 柜子编号 · 进件日期
-    private var line3: String {
-        var parts: [String] = []
-        if !record.seq.isEmpty { parts.append("档案编号 \(record.seq)") }
-        if !record.cabinet.isEmpty { parts.append("柜 \(record.cabinet)") }
-        if !record.intakeDate.isEmpty { parts.append("进件日期 \(record.intakeDate)") }
-        return parts.joined(separator: " · ")
-    }
+    /// 全部预计算，滚动时零扫描
+    private var anomaly: Int { record.anomalyCount }
+    private var line2: String { record.line2 }
+    private var line3: String { record.line3 }
 
     var body: some View {
         HStack(spacing: 10) {

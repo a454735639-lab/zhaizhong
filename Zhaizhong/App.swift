@@ -85,6 +85,7 @@ final class Store: ObservableObject {
     func reload() {
         isCustomData = FileManager.default.fileExists(atPath: Dataset.userURL.path)
         dataset = Dataset.loadEffective()
+        rebuildRegionStats()
         if ready { recompute() }
     }
     /// 是否处于筛选/搜索状态（用于按钮图标与文案）
@@ -104,7 +105,6 @@ final class Store: ObservableObject {
         var out: [Record] = []
         var byRegion: [String: Int] = [:]
         var byStatus: [String: Int] = [:]
-        var regionAgg: [String: (Int, Int, Int)] = [:]
         var inStock = 0, closed = 0, anomaly = 0
 
         for r in dataset.records {
@@ -122,14 +122,6 @@ final class Store: ObservableObject {
                 byStatus[r.stockStatus, default: 0] += 1
             }
 
-            // 区域统计看全量，不跟查询页的筛选联动
-            let key = r.region.isEmpty ? "(未填)" : r.region
-            var agg = regionAgg[key] ?? (0, 0, 0)
-            agg.0 += 1
-            if r.stockStatus == "在库" { agg.1 += 1 }
-            if r.stockStatus == "已结清" { agg.2 += 1 }
-            regionAgg[key] = agg
-
             guard nameHit, regionHit, statusHit, anomalyHit else { continue }
             out.append(r)
 
@@ -145,13 +137,27 @@ final class Store: ObservableObject {
         results = out
         regionCounts = ranked(byRegion)
         statusCounts = ranked(byStatus)
-        regionStats = regionAgg
-            .map { RegionStat(region: $0.key, total: $0.value.0,
-                              inStock: $0.value.1, closed: $0.value.2) }
-            .sorted { $0.total > $1.total }
         inStockCount = inStock
         closedCount = closed
         anomalyCount = anomaly
+    }
+
+    /// 区域统计只看全量、不跟查询联动 → 只在数据变化时算一次
+    private func rebuildRegionStats() {
+        var agg: [String: (Int, Int, Int)] = [:]
+        agg.reserveCapacity(128)
+        for r in dataset.records {
+            let key = r.region.isEmpty ? "(未填)" : r.region
+            var a = agg[key] ?? (0, 0, 0)
+            a.0 += 1
+            if r.stockStatus == "在库" { a.1 += 1 }
+            if r.stockStatus == "已结清" { a.2 += 1 }
+            agg[key] = a
+        }
+        regionStats = agg
+            .map { RegionStat(region: $0.key, total: $0.value.0,
+                              inStock: $0.value.1, closed: $0.value.2) }
+            .sorted { $0.total > $1.total }
     }
 
     func clearFilters() {

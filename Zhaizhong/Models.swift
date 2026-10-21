@@ -20,6 +20,10 @@ struct Record: Identifiable, Hashable {
     let nameLower: String
     let seqLower: String
     let anomalyFlag: Bool
+    let anomalyCount: Int
+    /// 列表行展示文本（预计算，避免滚动时每帧拼字符串）
+    let line2: String
+    let line3: String
 
     init(id: Int, seq: String, name: String, region: String, agent: String,
          regionHead: String, stockStatus: String, intakeDate: String,
@@ -41,7 +45,15 @@ struct Record: Identifiable, Hashable {
         self.missingFlag = missingFlag
         self.nameLower = name.lowercased()
         self.seqLower = seq.lowercased()
-        self.anomalyFlag = docs.contains(where: DocCatalog.isAnomaly)
+        let ac = docs.filter { DocCatalog.isAnomaly($0) }.count
+        self.anomalyCount = ac
+        self.anomalyFlag = ac > 0
+        self.line2 = [region, agent].filter { !$0.isEmpty }.joined(separator: " · ")
+        var p3: [String] = []
+        if !seq.isEmpty { p3.append("档案编号 \(seq)") }
+        if !cabinet.isEmpty { p3.append("柜 \(cabinet)") }
+        if !intakeDate.isEmpty { p3.append("进件日期 \(intakeDate)") }
+        self.line3 = p3.joined(separator: " · ")
     }
 
     /// 还原成 38 列行，用于导出
