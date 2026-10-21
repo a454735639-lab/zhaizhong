@@ -1,0 +1,60 @@
+name: build-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: |
+          xcodegen generate
+          sed -i '' -E 's/objectVersion = [0-9]+;/objectVersion = 56;/' Zhaizhong.xcodeproj/project.pbxproj
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Zhaizhong.xcodeproj \
+            -scheme Zhaizhong \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee build.log | tail -80
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+
+      - name: Package IPA
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "app=$APP"
+          rm -rf Payload Zhaizhong.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Zhaizhong.ipa Payload
+          ls -l Zhaizhong.ipa
+          shasum -a 256 Zhaizhong.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zhaizhong-ipa
+          path: Zhaizhong.ipa
