@@ -114,6 +114,7 @@ final class Store: ObservableObject {
 
         for r in dataset.records {
             let nameHit = !hasQuery || r.nameLower.contains(q) || r.seqLower.contains(q)
+                || (!r.contractLower.isEmpty && r.contractLower.contains(q))
             let regionHit = !hasRegion || regionFilter.contains(r.region)
             let statusHit = !hasStatus || statusFilter.contains(r.stockStatus)
             let isAnomaly = r.anomalyFlag

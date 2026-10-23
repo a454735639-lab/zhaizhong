@@ -12,6 +12,7 @@ enum ImportParser {
         "债权转让通知", "担保合同", "保证担保书", "定金协议", "债权转让协议",
         "准入申请表", "告知书", "保证书", "借款协议",
         "柜子编号", "结清日期", "是否含有“/”", "缺件标记",
+        "合同编号",
     ]
 
     struct Result {
@@ -51,6 +52,10 @@ enum ImportParser {
         let dataRows = rows.dropFirst(headerRow + 1)
 
         var warnings: [String] = []
+
+        // 列位映射：先按列名精确认领，剩下的按原顺序回填。
+        // 表里插入新列（例如「合同编号」）时不会让后面的列整体错位。
+        let map = resolveColumns(headers)
         // 列是按位置映射的：表头与实际列位对不上必须说出来，否则数据静默装进错误字段。
         if bestHits < 3 {
             warnings.append("未找到表头行，已按第 1 行解析，列顺序可能错位")
@@ -59,8 +64,12 @@ enum ImportParser {
         } else {
             let expectNames = coreNames
             var wrongCols: [String] = []
-            for i in 0..<expectNames.count where i < headers.count {
-                if !headers[i].contains(expectNames[i]) { wrongCols.append(String(i + 1)) }
+            // 用解析后的列位核对，而不是硬比位置：表格插过列也能正确对齐
+            for i in 0..<expectNames.count {
+                let j = map[i]
+                if j < 0 || j >= headers.count || !headers[j].contains(expectNames[i]) {
+                    wrongCols.append(String(i + 1))
+                }
             }
             if wrongCols.count >= 2 {
                 warnings.append("第 \(wrongCols.joined(separator: "、")) 列与模板列名不一致，请核对数据是否错位")
@@ -71,15 +80,17 @@ enum ImportParser {
         var seq = 0
 
         for raw in dataRows {
-            var r = raw.map { clean($0) }
-            while r.count < 38 { r.append("") }
-            r = Array(r.prefix(38))
+            let src = raw.map { clean($0) }
+            // 按映射取列：取不到的位置留空，天然免疫缺列 / 多列
+            var r: [String] = []
+            r.reserveCapacity(expectedHeaders.count)
+            for c in map { r.append(c >= 0 && c < src.count ? src[c] : "") }
 
             // 只有这两列可能是 Excel 日期序列号；表头可信时再要求它确实是日期列，
             // 避免同位置混入的普通数字（如 30000）被当成 1900 系统序列号。
             let trustHeader = bestHits >= 6
-            if !trustHeader || isDateColumn(headers, 6) { r[6] = asDate(r[6]) }
-            if !trustHeader || isDateColumn(headers, 35) { r[35] = asDate(r[35]) }
+            if !trustHeader || isDateColumn(headers, map[6]) { r[6] = asDate(r[6]) }
+            if !trustHeader || isDateColumn(headers, map[35]) { r[35] = asDate(r[35]) }
 
             if r.allSatisfy({ $0.isEmpty }) { continue }
             // 没有姓名的行（含只有序号/柜子的空壳行）直接不导入
@@ -101,7 +112,8 @@ enum ImportParser {
                 seq: r[0], name: r[1], region: r[2], agent: r[3], regionHead: r[4],
                 stockStatus: r[5], intakeDate: r[6], fileStatus: r[7],
                 docs: docs, cabinet: r[34], settleDate: r[35],
-                hasSlash: asBool(r[36]), missingFlag: asBool(r[37])
+                hasSlash: asBool(r[36]), missingFlag: asBool(r[37]),
+                contractNo: r[38]
             ))
         }
 
@@ -122,6 +134,52 @@ enum ImportParser {
 
     /// 日期列：Excel 序列号 -> yyyy-MM-dd，已是文本的原样返回
     /// 表头被识别为「时间/日期」列才做序列号转换；表头缺失时保留旧行为。
+    /// 列位解析：先按列名精确认领，剩下的按原顺序回填。
+    /// 返回每个期望列在源行中的下标（-1 = 该列在表中不存在）。
+    private static func resolveColumns(_ headers: [String]) -> [Int] {
+        let low = headers.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        var map = [Int](repeating: -1, count: expectedHeaders.count)
+        var claimed = [Bool](repeating: false, count: low.count)
+        for i in 0..<expectedHeaders.count {
+            let key = expectedHeaders[i].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if let j = low.firstIndex(of: key) {
+                map[i] = j
+                claimed[j] = true
+            }
+        }
+        var free: [Int] = []
+        for j in 0..<low.count where !claimed[j] { free.append(j) }
+        var need: [Int] = []
+        for i in 0..<map.count where map[i] < 0 { need.append(i) }
+        if need.isEmpty { return map }
+        if free.count >= need.count {
+            // 在剩余列里挑一个整体位移，使配对的最大偏差最小 ——
+            // 表里多插一列（插在哪都行）会被自动跳过，而不是把后面全部错位。
+            var bestOffset = 0
+            var bestMax = Int.max
+            var bestSum = Int.max
+            for off in 0...(free.count - need.count) {
+                var mx = 0
+                var sum = 0
+                for (k, i) in need.enumerated() {
+                    let d = abs(free[off + k] - i)
+                    if d > mx { mx = d }
+                    sum += d
+                }
+                if mx < bestMax || (mx == bestMax && sum < bestSum) {
+                    bestMax = mx
+                    bestSum = sum
+                    bestOffset = off
+                }
+            }
+            for (k, i) in need.enumerated() { map[i] = free[bestOffset + k] }
+        } else {
+            // 表里列比模板少：能按位置对上的按位置，其余留空
+            for i in need where i < low.count && !claimed[i] { map[i] = i }
+        }
+        return map
+    }
+
     private static func isDateColumn(_ headers: [String], _ i: Int) -> Bool {
         guard i < headers.count else { return true }
         let h = headers[i]

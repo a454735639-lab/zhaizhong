@@ -10,6 +10,7 @@ struct Record: Identifiable, Hashable {
     let stockStatus: String    // 在库状态
     let intakeDate: String     // 进件时间
     let fileStatus: String     // 档案状态
+    let contractNo: String     // 合同编号（表中若无该列则为空）
     let docs: [String]         // 26 项材料，与 DocCatalog.names 对齐
     let cabinet: String        // 柜子编号
     let settleDate: String     // 结清日期
@@ -19,16 +20,19 @@ struct Record: Identifiable, Hashable {
     /// 预计算缓存：避免每次按键全表重扫 26 项材料、反复 lowercased()
     let nameLower: String
     let seqLower: String
+    let contractLower: String
     let anomalyFlag: Bool
     let anomalyCount: Int
     /// 列表行展示文本（预计算，避免滚动时每帧拼字符串）
     let line2: String
     let line3: String
+    let lineContract: String
 
     init(id: Int, seq: String, name: String, region: String, agent: String,
          regionHead: String, stockStatus: String, intakeDate: String,
          fileStatus: String, docs: [String], cabinet: String,
-         settleDate: String, hasSlash: String, missingFlag: String) {
+         settleDate: String, hasSlash: String, missingFlag: String,
+         contractNo: String = "") {
         self.id = id
         self.seq = seq
         self.name = name
@@ -43,8 +47,10 @@ struct Record: Identifiable, Hashable {
         self.settleDate = settleDate
         self.hasSlash = hasSlash
         self.missingFlag = missingFlag
+        self.contractNo = contractNo
         self.nameLower = name.lowercased()
         self.seqLower = seq.lowercased()
+        self.contractLower = contractNo.lowercased()
         let ac = docs.filter { DocCatalog.isAnomaly($0) }.count
         self.anomalyCount = ac
         self.anomalyFlag = ac > 0
@@ -54,12 +60,13 @@ struct Record: Identifiable, Hashable {
         if !cabinet.isEmpty { p3.append("柜 \(cabinet)") }
         if !intakeDate.isEmpty { p3.append("进件日期 \(intakeDate)") }
         self.line3 = p3.joined(separator: " · ")
+        self.lineContract = contractNo.isEmpty ? "" : "合同编号 \(contractNo)"
     }
 
     /// 还原成 38 列行，用于导出
     var row: [String] {
         [seq, name, region, agent, regionHead, stockStatus, intakeDate, fileStatus]
-            + docs + [cabinet, settleDate, hasSlash, missingFlag]
+            + docs + [cabinet, settleDate, hasSlash, missingFlag, contractNo]
     }
 
     static func == (l: Record, r: Record) -> Bool { l.id == r.id }
@@ -160,7 +167,8 @@ struct Dataset {
                 seq: at(0), name: at(1), region: at(2), agent: at(3),
                 regionHead: at(4), stockStatus: at(5), intakeDate: at(6),
                 fileStatus: at(7), docs: (8...33).map { at($0) }, cabinet: at(34),
-                settleDate: at(35), hasSlash: at(36), missingFlag: at(37)
+                settleDate: at(35), hasSlash: at(36), missingFlag: at(37),
+                contractNo: at(38)
             ))
         }
         return Dataset(

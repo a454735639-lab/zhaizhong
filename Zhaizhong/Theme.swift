@@ -139,6 +139,7 @@ struct FeedRow: View {
 
     /// 全部预计算，滚动时零扫描
     private var anomaly: Int { record.anomalyCount }
+    private var lineContract: String { record.lineContract }
     private var line2: String { record.line2 }
     private var line3: String { record.line3 }
 
@@ -155,6 +156,9 @@ struct FeedRow: View {
                             StatusColor.color(record.stockStatus).opacity(0.12),
                             in: Capsule()
                         )
+                }
+                if !lineContract.isEmpty {
+                    Text(lineContract).font(.caption2).foregroundStyle(Theme.sub).lineLimit(1)
                 }
                 if !line2.isEmpty {
                     Text(line2).font(.caption2).foregroundStyle(Theme.sub).lineLimit(1)
