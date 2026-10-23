@@ -83,8 +83,13 @@ final class Store: ObservableObject {
     }
 
     func reload() {
+        Dataset.migrateLegacyIfNeeded()
         isCustomData = FileManager.default.fileExists(atPath: Dataset.userURL.path)
         dataset = Dataset.loadEffective()
+        // apply() 不会写入空数据集，所以「文件在、记录为空」只可能是文件损坏
+        if isCustomData, dataset.records.isEmpty {
+            noteImport("⚠︎ records.json 存在但解析不出记录（可能已损坏），当前按空数据处理")
+        }
         rebuildRegionStats()
         if ready { recompute() }
     }
@@ -245,6 +250,10 @@ final class Store: ObservableObject {
         guard data.count > 4, data[0] == 0x50, data[1] == 0x4B else {
             noteImport("✗ \(name) 不是 .xlsx（缺 zip 头 PK）")
             importMessage = "这个文件不是 .xlsx 格式。\n请选后缀为 .xlsx 的 Excel 文件（.xls 不支持）。"
+            return
+        }
+        if importing {
+            noteImport("· 已有导入正在进行，忽略本次（\(name)）")
             return
         }
         importing = true

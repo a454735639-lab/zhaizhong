@@ -88,8 +88,11 @@ enum XLSX {
             } else {
                 break
             }
+            // ref 来自文件内容，属不可信输入：不设上限时 n*26 会溢出崩溃，
+            // 或让下游的补列循环追加上亿个空串（xlsx 最大列是 XFD = 16384）。
+            if n > 16_383 { return 16_383 }
         }
-        return max(0, n - 1)
+        return min(max(0, n - 1), 16_383)
     }
 
     /// Excel 序列号 -> yyyy-MM-dd（1900 系统，含闰年 bug 偏移）

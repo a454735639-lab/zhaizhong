@@ -89,9 +89,16 @@ struct ZipReader {
         throw ZipError.inflateFailed
     }
 
+    /// 单个条目解压后的体积上限
+    private static let maxEntrySize = 256 << 20
+
     private static func inflate(_ src: [UInt8], _ size: Int) -> [UInt8]? {
         guard !src.isEmpty else { return [] }
-        var cap = size > 0 ? size : max(4096, src.count * 4)
+        // size 来自文件中央目录，属不可信输入：以压缩体积为基准收口，
+        // 声明值只在不超过压缩比上限时才被采信。意外损坏的文件仍走正常路径，
+        // 只有体积声明明显失真时才在这里失败（返回 nil -> inflateFailed）。
+        let ratioCap = max(1 << 16, src.count * 1024)
+        var cap = min(max(size, 1 << 12), min(ratioCap, Self.maxEntrySize))
         for _ in 0..<12 {
             var out = [UInt8](repeating: 0, count: cap)
             let n = src.withUnsafeBufferPointer { s -> Int in
@@ -101,7 +108,11 @@ struct ZipReader {
                 }
             }
             if n > 0 && n < cap { return Array(out[0..<n]) }
-            if n == cap { cap *= 2; continue }
+            if n == cap {
+                if cap >= Self.maxEntrySize { return nil }
+                cap = min(cap * 2, Self.maxEntrySize)
+                continue
+            }
             return nil
         }
         return nil

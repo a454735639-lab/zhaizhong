@@ -101,11 +101,46 @@ struct Dataset {
 
     /// 用户导入的数据（Documents）。App 不带内置数据，首启为空。
     static func loadEffective() -> Dataset {
-        loadJSON(Self.userURL) ?? .empty
+        migrateLegacyIfNeeded()
+        return loadJSON(Self.userURL) ?? .empty
     }
 
+    /// 旧路径（仅用于一次性迁移）
+    static var legacyUserURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("records.json")
+    }
+
+    /// 把旧版本放在 Documents/records.json 的名单搬进受保护目录（幂等）。
+    /// 用「读字节 + 重新写」而不是 move：move 会连旧的文件保护等级一起带过来。
+    static func migrateLegacyIfNeeded() {
+        let fm = FileManager.default
+        let old = legacyUserURL
+        let new = userURL
+        guard fm.fileExists(atPath: old.path), !fm.fileExists(atPath: new.path) else { return }
+        guard let d = try? Data(contentsOf: old) else { return }
+        guard (try? d.write(to: new, options: [.atomic, .completeFileProtection])) != nil else { return }
+        markNoBackup(new)
+        try? fm.removeItem(at: old)
+    }
+
+    /// 名单不进 iCloud/iTunes 备份：丢了重新导入 Excel 即可，几秒钟的事
+    static func markNoBackup(_ url: URL) {
+        var u = url
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? u.setResourceValues(v)
+    }
+
+    /// 客户名单含个人隐私，放在 Application Support 而不是 Documents ——
+    /// Documents 会被「文件」App / iTunes 文件共享暴露在「我的 iPhone」下。
     static var userURL: URL {
-        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let fm = FileManager.default
+        var dir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        dir.appendPathComponent("Zhaizhong", isDirectory: true)
+        if !fm.fileExists(atPath: dir.path) {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
         return dir.appendingPathComponent("records.json")
     }
 
@@ -143,6 +178,8 @@ struct Dataset {
             "rows": records.map(\.row),
         ]
         let data = try JSONSerialization.data(withJSONObject: payload, options: [])
-        try data.write(to: url, options: .atomic)
+        // CompleteFileProtection：设备锁屏后该文件不可读；.atomic 保证写入中途断电不损坏
+        try data.write(to: url, options: [.atomic, .completeFileProtection])
+        Dataset.markNoBackup(url)
     }
 }

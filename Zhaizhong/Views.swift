@@ -3,6 +3,7 @@ import UIKit
 
 struct RootView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $store.tab) {
@@ -17,6 +18,12 @@ struct RootView: View {
                 .tag(2)
         }
         .tint(Theme.accent)
+        // @StateObject 初始化早于窗口连接，此时设置外观是空操作：
+        // 在界面出现 / 回到前台时补一次，免得保存的深色被系统浅色盖掉。
+        .onAppear { store.applyAppearance() }
+        .onChange(of: scenePhase) { p in
+            if p == .active { store.applyAppearance() }
+        }
         // 「文件」App 里长按 Excel → 共享 → 债重查询，直接走这里导入
         .onOpenURL { url in
             store.noteImport("· 收到共享文件 \(url.lastPathComponent)")
@@ -498,11 +505,6 @@ struct DataView: View {
                     }
                     .disabled(store.importing)
 
-                    Button { importFromDocumentsFolder() } label: {
-                        Label("从 App 文件夹导入", systemImage: "folder")
-                    }
-                    .disabled(store.importing)
-
                     if store.importing {
                         HStack(spacing: 8) {
                             ProgressView()
@@ -512,7 +514,7 @@ struct DataView: View {
                 } header: {
                     Text("导入")
                 } footer: {
-                    Text("导入会替换当前数据，原 Excel 不受影响。\n也可以直接在「文件」App 里长按 Excel → 共享 → 债重查询。")
+                    Text("导入会替换当前数据，原 Excel 不受影响。\n也可以直接在「文件」App 里长按 Excel → 共享 → 债重查询。\n（本 App 的文件夹已从「文件」App 隐藏，客户名单不再对外可见。）")
                 }
 
                 Section {
@@ -574,6 +576,7 @@ struct DataView: View {
                     Label("搜索匹配客户姓名或档案编号", systemImage: "magnifyingglass")
                     Label("筛选支持状态 / 区域 / 材料异常", systemImage: "line.3.horizontal.decrease.circle")
                     Label("数据全部离线，不联网、不上传", systemImage: "lock.shield")
+                    Label("名单落在受保护目录，锁屏后读不到", systemImage: "lock.doc")
                 } header: {
                     Text("说明")
                 }
