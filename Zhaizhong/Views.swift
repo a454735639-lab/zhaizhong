@@ -9,7 +9,6 @@ struct RootView: View {
         TabView(selection: $store.tab) {
             RecordListView()
                 .tabItem { Label("查询", systemImage: "list.bullet.rectangle") }
-                .badge(store.anomalyCount)
                 .tag(0)
             RegionStatsView()
                 .tabItem { Label("区域", systemImage: "chart.bar.xaxis") }
