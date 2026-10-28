@@ -11,7 +11,7 @@ import UIKit
 enum Theme {
     // 强调色
     static let accent     = dyn(light: (0.043, 0.545, 0.369), dark: (0.290, 0.855, 0.639)) // #0B8B5E / #4ADAA3
-    static let accentDeep = dyn(light: (0.016, 0.376, 0.255), dark: (0.129, 0.588, 0.412)) // #045F41 / #219669
+    static let accentDeep = dyn(light: (0.016, 0.376, 0.255), dark: (0.102, 0.478, 0.329)) // #045F41 / #1A7A54
 
     // 中性（面板 / 卡片 / 内嵌 / 分隔）
     static let panel = dyn(light: (0.937, 0.945, 0.941), dark: (0.043, 0.055, 0.051)) // 页面底
