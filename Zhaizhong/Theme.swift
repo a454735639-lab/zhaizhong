@@ -10,8 +10,12 @@ import UIKit
 
 enum Theme {
     // 强调色
-    static let accent     = dyn(light: (0.043, 0.545, 0.369), dark: (0.290, 0.855, 0.639)) // #0B8B5E / #4ADAA3
-    static let accentDeep = dyn(light: (0.016, 0.376, 0.255), dark: (0.102, 0.478, 0.329)) // #045F41 / #1A7A54
+    // 大面积色块（hero、主按钮）刻意压淡一档：整屏沉稳靠中性灰，
+    // 颜色只在需要表达状态的地方出现。小字另有 accentText，保证对比度。
+    static let accent     = dyn(light: (0.102, 0.604, 0.439), dark: (0.290, 0.855, 0.639)) // #1A9A70 / #4ADAA3
+    static let accentDeep = dyn(light: (0.184, 0.490, 0.384), dark: (0.102, 0.478, 0.329)) // #2F7D62 / #1A7A54
+    /// 小字号专用深绿：白底对比 6.5:1，比 accent 更压得住行内文字
+    static let accentText = dyn(light: (0.039, 0.420, 0.294), dark: (0.388, 0.875, 0.690)) // #0A6B4B / #63DFB0
 
     // 中性（面板 / 卡片 / 内嵌 / 分隔）
     static let panel = dyn(light: (0.937, 0.945, 0.941), dark: (0.043, 0.055, 0.051)) // 页面底
@@ -28,6 +32,7 @@ enum Theme {
 
     // 语义
     static let amber = dyn(light: (0.851, 0.518, 0.078), dark: (1.000, 0.741, 0.361)) // 贷后 / 待办
+    static let amberText = dyn(light: (0.663, 0.388, 0.039), dark: (1.000, 0.741, 0.361)) // #A9630A，小字用
     static let red   = dyn(light: (0.796, 0.227, 0.204), dark: (0.976, 0.459, 0.420)) // 解约 / 异常
 
     private static func dyn(light: (Double, Double, Double),
@@ -50,12 +55,24 @@ enum Theme {
 
 /// 在库状态 → 颜色
 enum StatusColor {
+    /// 圆点 / 图表用：保持鲜艳，靠面积小不抢戏
     static func color(_ s: String) -> Color {
         switch s {
         case "在库": return Theme.accent
         case "已结清": return Theme.sub
         case "解约", "解约或贷后": return Theme.red
         case "贷后", "已转贷后": return Theme.amber
+        default: return Theme.sub
+        }
+    }
+
+    /// 小字号状态文字用：比圆点深一档，正文尺寸下也能看清
+    static func text(_ s: String) -> Color {
+        switch s {
+        case "在库": return Theme.accentText
+        case "已结清": return Theme.sub
+        case "解约", "解约或贷后": return Theme.red
+        case "贷后", "已转贷后": return Theme.amberText
         default: return Theme.sub
         }
     }
@@ -285,10 +302,10 @@ struct FeedRow: View {
                         HStack(spacing: 4) {
                             Circle()
                                 .fill(StatusColor.color(record.stockStatus))
-                                .frame(width: 5, height: 5)
+                                .frame(width: 5.5, height: 5.5)
                             Text(record.stockStatus)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(StatusColor.color(record.stockStatus))
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(StatusColor.text(record.stockStatus))
                         }
                         .fixedSize()
                     }
@@ -407,8 +424,10 @@ struct RankRow: View {
                 Text("\(rank)")
                     .font(.system(size: 11.5, weight: rank == 1 ? .bold : .regular, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(rank == 1 ? Theme.accent : Theme.faint)
-                    .frame(width: 14, alignment: .leading)
+                    .foregroundStyle(rank == 1 ? Theme.accentText : Theme.faint)
+                    // 宽度必须容得下两位数，否则「10」会被折成上下两行
+                    .lineLimit(1)
+                    .frame(width: 19, alignment: .trailing)
 
                 Text(label)
                     .font(.system(size: 14, weight: rank == 1 ? .semibold : .regular))
@@ -433,7 +452,7 @@ struct RankRow: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Theme.line.opacity(0.5))
                     Capsule()
-                        .fill(Theme.accent.opacity(rank == 1 ? 1 : 0.55))
+                        .fill(Theme.accent.opacity(rank == 1 ? 1 : 0.65))
                         .frame(width: max(3, g.size.width * fill))
                 }
             }
