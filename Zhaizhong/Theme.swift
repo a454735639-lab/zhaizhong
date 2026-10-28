@@ -353,10 +353,14 @@ struct FeedRow: View {
 
 // MARK: - 环形图（详情 / 统计备用）
 
+/// 环形占比图。
+/// 中心默认不放数字：小尺寸环的内径装不下 4~5 位数，且总量在卡片左侧已经有更大的字号。
 struct Donut: View {
     let colors: [Color]
     let values: [Int]
     var lineWidth: CGFloat = 14
+    /// 需要时才给中心文字，且仅适合 ≤3 个字符
+    var center: String? = nil
 
     private var total: Int { max(1, values.reduce(0, +)) }
 
@@ -382,12 +386,11 @@ struct Donut: View {
                         .rotationEffect(.degrees(-90))
                 }
             }
-            VStack(spacing: 0) {
-                Text("\(total)")
-                    .font(.system(size: 19, weight: .bold, design: .rounded))
+            if let center {
+                Text(center)
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(Theme.ink)
-                Text("合计").font(.system(size: 10)).foregroundStyle(Theme.faint)
             }
         }
     }
