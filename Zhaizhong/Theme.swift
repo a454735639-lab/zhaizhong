@@ -315,7 +315,8 @@ struct FeedRow: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.sub.opacity(0.82))
                         .lineLimit(1)
-                        .truncationMode(.tail)
+                        // 编号偏长时整体缩放而不是截断，保证「进件日期」始终可见
+                        .minimumScaleFactor(0.85)
                 }
             }
 
