@@ -294,7 +294,24 @@ struct RecordHeaderCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 11)
+            .padding(.horizontal, 14).padding(.top, 4)
+            .padding(.bottom, record.contractNo.isEmpty ? 11 : 3)
+
+            // 第三层：合同编号（单独一行 —— 编号较长，与档案编号挤一行会被压到折行）
+            if !record.contractNo.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("合同编号").font(.system(size: 12)).foregroundStyle(.white.opacity(0.78))
+                    Text(record.contractNo)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 11)
+            }
 
             Rectangle()
                 .fill(.white.opacity(0.18))
