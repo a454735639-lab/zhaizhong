@@ -3,46 +3,49 @@ import UIKit
 
 // MARK: - 配色
 //
-// 一套克制的「档案管理」配色：墨绿主色 + 中性冷灰底 + 高对比文字。
-// 全部是动态色，深浅模式各一套，视图里不需要判断 userInterfaceStyle。
-// 主色保持墨绿（v2 已确立的品牌识别），只把层级和对比度做扎实。
+// 克制的档案管理配色：墨绿单一强调色 + 中性灰阶。
+// 视觉层次一律靠「背景色差」建立，不靠描边和阴影 —— 描边多了会显廉价，
+// 也会让小字在细线旁显得更碎。
+// 彩色只表达状态与风险，不做装饰。全部动态色，视图里不判断 userInterfaceStyle。
 
 enum Theme {
-    // 主色
-    static let accent     = dyn(light: (0.043, 0.545, 0.369), dark: (0.235, 0.847, 0.616)) // #0B8B5E / #3CD89D
+    // 强调色
+    static let accent     = dyn(light: (0.043, 0.545, 0.369), dark: (0.290, 0.855, 0.639)) // #0B8B5E / #4ADAA3
     static let accentDeep = dyn(light: (0.016, 0.376, 0.255), dark: (0.129, 0.588, 0.412)) // #045F41 / #219669
-    static let accentSoft = dyn(light: (0.086, 0.710, 0.514), dark: (0.325, 0.894, 0.702)) // #16B583 / #53E4B3
 
-    // 中性
-    static let panel = dyn(light: (0.949, 0.961, 0.957), dark: (0.043, 0.055, 0.051))      // 页面底
-    static let card  = dyn(light: (1.000, 1.000, 1.000), dark: (0.078, 0.094, 0.086))      // 卡片
-    static let inset = dyn(light: (0.965, 0.976, 0.971), dark: (0.106, 0.125, 0.114))      // 卡内嵌块
-    static let line  = dyn(light: (0.878, 0.898, 0.886), dark: (0.157, 0.180, 0.169))      // 描边 / 分隔
-    static let ink   = dyn(light: (0.075, 0.114, 0.098), dark: (0.918, 0.941, 0.929))      // 主文字
-    static let sub   = dyn(light: (0.361, 0.408, 0.384), dark: (0.616, 0.659, 0.635))      // 次文字
-    static let faint = dyn(light: (0.545, 0.588, 0.567), dark: (0.400, 0.435, 0.420))      // 三级文字
+    // 中性（面板 / 卡片 / 内嵌 / 分隔）
+    static let panel = dyn(light: (0.937, 0.945, 0.941), dark: (0.043, 0.055, 0.051)) // 页面底
+    static let card  = dyn(light: (1.000, 1.000, 1.000), dark: (0.086, 0.102, 0.094)) // 卡片 / 行
+    static let inset = dyn(light: (0.953, 0.965, 0.961), dark: (0.118, 0.137, 0.126)) // 内嵌块 / 未选中 chip
+    static let line  = dyn(light: (0.890, 0.906, 0.898), dark: (0.180, 0.204, 0.192)) // 分隔线
+    /// 极淡的卡边：只用来在深色模式里把卡从底上分出来，浅色几乎不可见
+    static let edge  = dynA(light: (0, 0, 0, 0.045), dark: (1, 1, 1, 0.075))
+
+    // 文字
+    static let ink   = dyn(light: (0.067, 0.106, 0.090), dark: (0.925, 0.949, 0.937)) // 主
+    static let sub   = dyn(light: (0.353, 0.400, 0.376), dark: (0.639, 0.678, 0.655)) // 次
+    static let faint = dyn(light: (0.549, 0.592, 0.573), dark: (0.420, 0.455, 0.439)) // 三
 
     // 语义
-    static let amber = dyn(light: (0.878, 0.549, 0.102), dark: (1.000, 0.722, 0.318))      // 贷后 / 待处理
-    static let red   = dyn(light: (0.804, 0.239, 0.216), dark: (0.980, 0.443, 0.400))      // 解约 / 异常
+    static let amber = dyn(light: (0.851, 0.518, 0.078), dark: (1.000, 0.741, 0.361)) // 贷后 / 待办
+    static let red   = dyn(light: (0.796, 0.227, 0.204), dark: (0.976, 0.459, 0.420)) // 解约 / 异常
 
-    /// 亮/暗两套 RGB 的 UIColor 动态色
-    private static func dyn(light: (Double, Double, Double), dark: (Double, Double, Double)) -> Color {
+    private static func dyn(light: (Double, Double, Double),
+                            dark: (Double, Double, Double)) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
             ? UIColor(red: dark.0, green: dark.1, blue: dark.2, alpha: 1)
             : UIColor(red: light.0, green: light.1, blue: light.2, alpha: 1) })
     }
 
-    static var accentGradient: LinearGradient {
-        LinearGradient(colors: [accentDeep, accent],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    private static func dynA(light: (Double, Double, Double, Double),
+                             dark: (Double, Double, Double, Double)) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+            ? UIColor(red: dark.0, green: dark.1, blue: dark.2, alpha: dark.3)
+            : UIColor(red: light.0, green: light.1, blue: light.2, alpha: light.3) })
     }
 
-    /// Hero 卡用的更深一档渐变，白字压得住
-    static var heroGradient: LinearGradient {
-        LinearGradient(colors: [accentDeep.opacity(0.96), accent.opacity(0.92)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
+    /// 白字压得住的那一档（实心按钮、深底 hero 统一用它）
+    static var solid: Color { accentDeep }
 }
 
 /// 在库状态 → 颜色
@@ -58,25 +61,94 @@ enum StatusColor {
     }
 }
 
-// MARK: - 卡片容器
+// MARK: - 容器
 
 extension View {
-    func card(padding: CGFloat = 14, radius: CGFloat = 16) -> some View {
+    /// 卡片：留白 + 背景 + 一道几乎看不见的边。不要加重阴影。
+    func card(padding: CGFloat = 16, radius: CGFloat = 14) -> some View {
         self
             .padding(padding)
             .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(Theme.line, lineWidth: 1))
+            .overlay(
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Theme.edge, lineWidth: 0.5)
+            )
+    }
+
+    /// 行内分隔线（左侧缩进，避开左内边距）
+    func rowDivider(leading: CGFloat = 16) -> some View {
+        self.overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Theme.line)
+                .frame(height: 0.5)
+                .padding(.leading, leading)
+        }
     }
 }
 
-// MARK: - 通用小件
+// MARK: - 小件
 
-/// 胶囊标签：状态 / 计数 / 提示
+/// 小节标题。用系统分组列表的规格：13pt 半粗、副色，不加竖条、不加字距
+/// （中文没有大小写，textCase + kerning 只会让字距看着发虚）。
+struct SectionLabel: View {
+    let text: String
+    var count: String? = nil
+    var warn: Bool = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(warn ? Theme.red : Theme.sub)
+            if let count {
+                Text(count)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.faint)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 8)
+    }
+}
+
+/// 三段指标：数字在上、标签在下，中间用发丝线分栏。不使用独立小卡片。
+struct StatBar: View {
+    let items: [(label: String, value: String, tint: Color)]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.offset) { i, it in
+                VStack(spacing: 2) {
+                    Text(it.value)
+                        .font(.system(size: 21, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(it.tint)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(it.label)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.faint)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+
+                if i < items.count - 1 {
+                    Rectangle()
+                        .fill(Theme.line)
+                        .frame(width: 1, height: 28)
+                }
+            }
+        }
+        .padding(.vertical, 13)
+    }
+}
+
+/// 胶囊标签：仅用于详情等低频场景，列表里不用（列表用「色点 + 文字」即可）
 struct Pill: View {
     let text: String
     var fg: Color = Theme.sub
-    var bg: Color? = nil
     var dot: Bool = false
     var size: CGFloat = 11.5
 
@@ -87,75 +159,15 @@ struct Pill: View {
         }
         .foregroundStyle(fg)
         .padding(.horizontal, 8).padding(.vertical, 3)
-        .background((bg ?? fg.opacity(0.12)), in: Capsule())
+        .background(fg.opacity(0.11), in: Capsule())
         .fixedSize()
-    }
-}
-
-/// 小节标题（左侧竖色条 + 文案 + 右侧可选计数）
-struct SectionLabel: View {
-    let text: String
-    var count: String? = nil
-    var warn: Bool = false
-    var body: some View {
-        HStack(spacing: 7) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(warn ? Theme.red : Theme.accent.opacity(0.55))
-                .frame(width: 3, height: 12)
-            Text(text)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(warn ? Theme.red : Theme.sub)
-                .textCase(.uppercase)
-                .kerning(0.4)
-            if let count {
-                Text(count).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.faint)
-            }
-            Spacer(minLength: 0)
-            if warn {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 10)).foregroundStyle(Theme.red)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 18)
-        .padding(.bottom, 7)
-    }
-}
-
-/// 指标块：小标题 + 大号等宽数字
-struct MetricTile: View {
-    let label: String
-    let value: String
-    let tint: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(tint).frame(width: 5, height: 5)
-                Text(label)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-            }
-            Text(value)
-                .font(.system(size: 23, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12).padding(.vertical, 11)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(Theme.line, lineWidth: 1))
     }
 }
 
 /// 横向堆叠占比条
 struct StackedBar: View {
     let segments: [(Color, Int)]
-    var height: CGFloat = 8
+    var height: CGFloat = 7
 
     private var total: Int { max(1, segments.reduce(0) { $0 + $1.1 }) }
 
@@ -175,22 +187,23 @@ struct StackedBar: View {
     }
 }
 
-// MARK: - 状态点 / 快筛 chips
-
 struct StatusDot: View {
     let status: String
     var body: some View {
-        Circle().fill(StatusColor.color(status)).frame(width: 8, height: 8)
+        Circle().fill(StatusColor.color(status)).frame(width: 7, height: 7)
     }
 }
+
+// MARK: - 快筛 chips
 
 struct FilterChips: View {
     @EnvironmentObject var store: Store
 
     var body: some View {
-        // 只有 4 个 chip，不用横向滚动 —— 放在 ScrollView 里会导致「第一下点击被滚动吃掉」
-        HStack(spacing: 6) {
-            chip("全部", n: store.dataset.records.count, on: !store.isFiltering && store.query.isEmpty) {
+        // 只有 4 个 chip，不用横向滚动 —— 放在 ScrollView 里会吃掉第一次点击
+        HStack(spacing: 7) {
+            chip("全部", n: store.dataset.records.count,
+                 on: !store.isFiltering && store.query.isEmpty) {
                 store.clearFilters()
             }
             statusChip("在库")
@@ -209,157 +222,126 @@ struct FilterChips: View {
         }
     }
 
-    /// 异常 chip 单独一条路径：它读的是 onlyAnomaly 而不是 statusFilter
+    /// 异常 chip 走 onlyAnomaly，不读 statusFilter
     private var anomalyChip: some View {
         let on = store.onlyAnomaly
-        let n = store.anomalyCount
-        return Button {
+        return chip("材料异常", n: store.anomalyCount, on: on, warn: true) {
             store.onlyAnomaly.toggle()
-        } label: {
-            HStack(spacing: 4) {
-                if n > 0 { Circle().fill(on ? .white : Theme.red).frame(width: 5, height: 5) }
-                Text("材料异常").font(.system(size: 12.5, weight: on ? .semibold : .regular))
-                Text("\(n)").font(.system(size: 11, weight: .medium)).monospacedDigit().opacity(0.6)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .frame(minHeight: 34)
-            .background(on ? Theme.red : Theme.card, in: Capsule())
-            .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.line, lineWidth: 1))
-            .foregroundStyle(on ? .white : Theme.ink)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 
-    private func chip(_ label: String, n: Int, on: Bool, action: @escaping () -> Void) -> some View {
+    private func chip(_ label: String, n: Int, on: Bool,
+                      warn: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Text(label).font(.system(size: 12.5, weight: on ? .semibold : .regular))
-                Text("\(n)").font(.system(size: 11, weight: .medium)).monospacedDigit().opacity(0.6)
+            HStack(spacing: 5) {
+                Text(label)
+                    .font(.system(size: 13, weight: on ? .semibold : .regular))
+                Text("\(n)")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .monospacedDigit()
+                    .opacity(0.55)
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .frame(minHeight: 34)
-            .background(on ? Theme.accent : Theme.card, in: Capsule())
-            .overlay(Capsule().strokeBorder(on ? Color.clear : Theme.line, lineWidth: 1))
-            .foregroundStyle(on ? .white : Theme.ink)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 12)
+            .frame(height: 33)
+            .background(
+                on ? (warn ? Theme.red : Theme.accentDeep) : Theme.inset,
+                in: Capsule()
+            )
+            .foregroundStyle(on ? Color.white : (warn ? Theme.red : Theme.ink))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: - 统计条
-
-struct StatStrip: View {
-    @EnvironmentObject var store: Store
-
-    var body: some View {
-        HStack(spacing: 9) {
-            MetricTile(label: "在库", value: "\(store.inStockCount)", tint: Theme.accent)
-            MetricTile(label: "已结清", value: "\(store.closedCount)", tint: Theme.sub)
-            MetricTile(label: "材料异常", value: "\(store.anomalyCount)",
-                       tint: store.anomalyCount > 0 ? Theme.red : Theme.faint)
-        }
     }
 }
 
 // MARK: - 清单行
 
+/// 列表行：三段信息，无头像、无胶囊底、无描边。
+/// 头像方框在中文长姓名下并不提升识别度，反而和文字抢注意力。
 struct FeedRow: View {
     let record: Record
 
-    /// 全部预计算，滚动时零扫描
     private var anomaly: Int { record.anomalyCount }
-    private var lineContract: String { record.lineContract }
-    private var line2: String { record.line2 }
-    private var line3: String { record.line3 }
 
-    /// 姓名首字，作为视觉锚点
-    private var initial: String {
-        let n = record.name.trimmingCharacters(in: .whitespaces)
-        return n.isEmpty ? "?" : String(n.prefix(1))
+    /// 区域 · 按揭员 · 柜（档案编号与进件日期留到详情页）
+    private var meta: String {
+        var parts: [String] = []
+        if !record.region.isEmpty { parts.append(record.region) }
+        if !record.agent.isEmpty { parts.append(record.agent) }
+        if !record.cabinet.isEmpty { parts.append("柜 \(record.cabinet)") }
+        return parts.joined(separator: " · ")
     }
 
     var body: some View {
-        HStack(spacing: 11) {
-            // 首字头像
-            Text(initial)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.accent)
-                .frame(width: 38, height: 38)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Theme.accent.opacity(0.10))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Theme.accent.opacity(0.16), lineWidth: 1)
-                )
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 7) {
                     Text(record.name)
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .font(.system(size: 16.5, weight: .semibold))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
-                    Text(record.stockStatus)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(StatusColor.color(record.stockStatus))
-                        .padding(.horizontal, 6).padding(.vertical, 1.5)
-                        .background(StatusColor.color(record.stockStatus).opacity(0.13), in: Capsule())
+
+                    if !record.stockStatus.isEmpty {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(StatusColor.color(record.stockStatus))
+                                .frame(width: 5, height: 5)
+                            Text(record.stockStatus)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(StatusColor.color(record.stockStatus))
+                        }
                         .fixedSize()
+                    }
+
+                    Spacer(minLength: 4)
                 }
-                if !lineContract.isEmpty {
-                    Text(lineContract)
-                        .font(.system(size: 11, design: .monospaced))
+
+                if !record.lineContract.isEmpty {
+                    Text(record.lineContract)
+                        .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(Theme.faint)
                         .lineLimit(1)
                 }
-                if !line2.isEmpty {
-                    Text(line2)
-                        .font(.system(size: 11.5))
+
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.system(size: 12.5))
                         .foregroundStyle(Theme.sub)
                         .lineLimit(1)
                 }
-                if !line3.isEmpty {
-                    Text(line3)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.faint)
-                        .lineLimit(1)
-                }
             }
-
-            Spacer(minLength: 6)
 
             if anomaly > 0 {
-                Text("\(anomaly)")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.red)
-                    .frame(minWidth: 22, minHeight: 22)
-                    .padding(.horizontal, 4)
-                    .background(Theme.red.opacity(0.10), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.red.opacity(0.22), lineWidth: 1))
-                    .fixedSize()
+                HStack(spacing: 3) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 12.5))
+                    Text("\(anomaly)")
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(Theme.red)
+                .fixedSize()
             }
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.faint.opacity(0.5))
         }
-        .padding(.vertical, 11)
-        .padding(.horizontal, 12)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(Theme.line, lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 }
 
-// MARK: - 环形图（详情 / 统计备用）
+// MARK: - 环形图
 
-/// 环形占比图。
-/// 中心默认不放数字：小尺寸环的内径装不下 4~5 位数，且总量在卡片左侧已经有更大的字号。
+/// 环形占比图。中心默认不放数字：小尺寸环的内径装不下 4~5 位数，
+/// 且总量在卡片左侧已有更大的字号。
 struct Donut: View {
     let colors: [Color]
     let values: [Int]
-    var lineWidth: CGFloat = 14
-    /// 需要时才给中心文字，且仅适合 ≤3 个字符
+    var lineWidth: CGFloat = 11
+    /// 仅在 ≤3 个字符时使用
     var center: String? = nil
 
     private var total: Int { max(1, values.reduce(0, +)) }
@@ -377,7 +359,7 @@ struct Donut: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Theme.line.opacity(0.5), lineWidth: lineWidth)
+            Circle().stroke(Theme.line.opacity(0.45), lineWidth: lineWidth)
             ForEach(Array(arcs.enumerated()), id: \.offset) { _, a in
                 if a.2 - a.1 > 0 {
                     Circle()
@@ -398,76 +380,71 @@ struct Donut: View {
 
 // MARK: - 排名条
 
+/// 排行：序号 + 名称 + 数值 + 一条长度条。序号不用彩色徽章，
+/// 色彩只留给条形本身，避免一屏出现十几个小色块。
 struct RankRow: View {
     let rank: Int
     let label: String
     let value: Int
     let maxValue: Int
-    /// 占总量的比例（0…1）
     var percent: Double = 0
     var action: (() -> Void)? = nil
 
     private var fill: Double { maxValue > 0 ? Double(value) / Double(maxValue) : 0 }
 
-    private var rankBadge: some View {
-        Text("\(rank)")
-            .font(.system(size: 10, weight: .bold, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(rank <= 3 ? .white : Theme.faint)
-            .frame(width: 17, height: 17)
-            .background(
-                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                    .fill(rank <= 3 ? Theme.accent.opacity(rank == 1 ? 1 : 0.62) : Theme.inset)
-            )
-    }
-
     var body: some View {
         VStack(spacing: 7) {
-            HStack(spacing: 7) {
-                rankBadge
+            HStack(spacing: 8) {
+                Text("\(rank)")
+                    .font(.system(size: 11.5, weight: rank == 1 ? .bold : .regular, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(rank == 1 ? Theme.accent : Theme.faint)
+                    .frame(width: 14, alignment: .leading)
+
                 Text(label)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 14, weight: rank == 1 ? .semibold : .regular))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(1)
+
                 Spacer(minLength: 6)
+
                 Text("\(value)")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(Theme.ink)
+
                 Text(String(format: "%.1f%%", percent * 100))
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(Theme.faint)
-                    .frame(width: 42, alignment: .trailing)
+                    .frame(width: 40, alignment: .trailing)
             }
+
             GeometryReader { g in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.line.opacity(0.45))
+                    Capsule().fill(Theme.line.opacity(0.5))
                     Capsule()
-                        .fill(Theme.accentGradient)
+                        .fill(Theme.accent.opacity(rank == 1 ? 1 : 0.55))
                         .frame(width: max(3, g.size.width * fill))
                 }
             }
-            .frame(height: 7)
+            .frame(height: 6)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 9)
         .contentShape(Rectangle())
         .onTapGesture { action?() }
     }
 }
 
-// MARK: - 详情 hero / 缺件 / 信息网格
+// MARK: - 详情 hero
 
 struct RecordHeaderCard: View {
     let record: Record
-    /// 网格字段（不含档案状态）
     let items: [(String, String)]
-    /// 底部整行的档案状态
     var fileStatus: String = ""
 
     var body: some View {
         VStack(spacing: 0) {
-            // 第一层：姓名 + 在库状态（状态靠右）
             HStack(alignment: .center, spacing: 8) {
                 Text(record.name)
                     .font(.system(size: 21, weight: .bold))
@@ -477,51 +454,49 @@ struct RecordHeaderCard: View {
                 Spacer(minLength: 6)
                 if !record.stockStatus.isEmpty {
                     Text(record.stockStatus)
-                        .font(.system(size: 11, weight: .semibold))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(.white.opacity(0.22), in: Capsule())
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .padding(.horizontal, 9).padding(.vertical, 3)
+                        .background(.white.opacity(0.18), in: Capsule())
                         .foregroundStyle(.white)
                         .fixedSize()
                 }
             }
-            .padding(.horizontal, 15).padding(.top, 14)
+            .padding(.horizontal, 16).padding(.top, 16)
 
-            // 第二层：档案编号 + 柜（跟随姓名这一信息组）
             HStack(alignment: .firstTextBaseline, spacing: 16) {
                 if !record.seq.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("档案编号").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.75))
+                        Text("档案编号").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.72))
                         Text(record.seq)
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.white)
                     }
                 }
                 if !record.cabinet.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("柜").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.75))
+                        Text("柜").font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.72))
                         Text(record.cabinet)
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.white)
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 15).padding(.top, 5).padding(.bottom, 12)
+            .padding(.horizontal, 16).padding(.top, 5).padding(.bottom, 13)
 
             Rectangle()
-                .fill(.white.opacity(0.18))
-                .frame(height: 1)
-                .padding(.horizontal, 15)
+                .fill(.white.opacity(0.14))
+                .frame(height: 0.5)
+                .padding(.horizontal, 16)
 
-            // 2×2 网格：区域 / 按揭员 / 区域总 / 进件时间
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14),
                                 GridItem(.flexible(), spacing: 14)],
-                      alignment: .leading, spacing: 10) {
+                      alignment: .leading, spacing: 11) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(it.0)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.white.opacity(0.7))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.68))
                         Text(it.1.isEmpty ? "—" : it.1)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.white)
@@ -530,27 +505,26 @@ struct RecordHeaderCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.horizontal, 15).padding(.top, 11).padding(.bottom, 9)
+            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
 
-            // 末行整行：档案状态
             if !fileStatus.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("档案状态")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(.white.opacity(0.72))
                     Text(fileStatus)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 15).padding(.top, 8).padding(.bottom, 12)
+                .padding(.horizontal, 16).padding(.top, 9).padding(.bottom, 13)
                 .overlay(alignment: .top) {
-                    Rectangle().fill(.white.opacity(0.14)).frame(height: 1).padding(.horizontal, 15)
+                    Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5).padding(.horizontal, 16)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Theme.solid, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -562,13 +536,15 @@ struct EmptyHint: View {
     let message: String
 
     var body: some View {
-        VStack(spacing: 11) {
+        VStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 32, weight: .light))
-                .foregroundStyle(Theme.accent.opacity(0.55))
-                .frame(width: 62, height: 62)
-                .background(Theme.accent.opacity(0.07), in: Circle())
-            Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(Theme.faint)
+                .frame(width: 54, height: 54)
+                .background(Theme.inset, in: Circle())
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.ink)
             Text(message)
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.sub)
@@ -576,7 +552,7 @@ struct EmptyHint: View {
                 .lineSpacing(2)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 44)
+        .padding(.vertical, 40)
         .padding(.horizontal, 28)
     }
 }
