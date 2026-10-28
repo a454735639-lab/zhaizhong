@@ -235,11 +235,6 @@ struct FilterChips: View {
                       warn: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if warn {
-                    Circle()
-                        .fill(on ? Color.white : Theme.red)
-                        .frame(width: 5, height: 5)
-                }
                 Text(label)
                     .font(.system(size: 12.5, weight: on ? .semibold : .regular))
                     .lineLimit(1)
@@ -271,18 +266,15 @@ struct FeedRow: View {
 
     private var anomaly: Int { record.anomalyCount }
 
-    /// 区域 · 按揭员 · 柜（档案编号与进件日期留到详情页）
-    private var meta: String {
-        var parts: [String] = []
-        if !record.region.isEmpty { parts.append(record.region) }
-        if !record.agent.isEmpty { parts.append(record.agent) }
-        if !record.cabinet.isEmpty { parts.append("柜 \(record.cabinet)") }
-        return parts.joined(separator: " · ")
-    }
+    /// 区域 · 按揭员
+    private var meta: String { record.line2 }
+
+    /// 档案编号 · 柜 · 进件日期（Models 里已预拼接，滚动时零拼接开销）
+    private var detail: String { record.line3 }
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 7) {
                     Text(record.name)
                         .font(.system(size: 16.5, weight: .semibold))
@@ -317,6 +309,14 @@ struct FeedRow: View {
                         .foregroundStyle(Theme.sub)
                         .lineLimit(1)
                 }
+
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.sub.opacity(0.82))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
 
             if anomaly > 0 {
@@ -336,7 +336,7 @@ struct FeedRow: View {
                 .foregroundStyle(Theme.faint.opacity(0.5))
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .contentShape(Rectangle())
     }
 }
