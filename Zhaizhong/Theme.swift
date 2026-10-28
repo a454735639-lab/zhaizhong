@@ -200,8 +200,9 @@ struct FilterChips: View {
     @EnvironmentObject var store: Store
 
     var body: some View {
-        // 只有 4 个 chip，不用横向滚动 —— 放在 ScrollView 里会吃掉第一次点击
-        HStack(spacing: 7) {
+        // 只有 4 个 chip，不用横向滚动 —— 放在 ScrollView 里会吃掉第一次点击。
+        // 尺寸按最窄机型（375pt，可用 343pt）算过：4 个 chip 合计约 312pt，留 30pt 余量。
+        HStack(spacing: 6) {
             chip("全部", n: store.dataset.records.count,
                  on: !store.isFiltering && store.query.isEmpty) {
                 store.clearFilters()
@@ -222,10 +223,10 @@ struct FilterChips: View {
         }
     }
 
-    /// 异常 chip 走 onlyAnomaly，不读 statusFilter
+    /// 异常 chip 走 onlyAnomaly，不读 statusFilter。
+    /// 文案压到两字：四个 chip 里它最长，用「材料异常」会把第四个挤出屏幕。
     private var anomalyChip: some View {
-        let on = store.onlyAnomaly
-        return chip("材料异常", n: store.anomalyCount, on: on, warn: true) {
+        chip("异常", n: store.anomalyCount, on: store.onlyAnomaly, warn: true) {
             store.onlyAnomaly.toggle()
         }
     }
@@ -233,15 +234,22 @@ struct FilterChips: View {
     private func chip(_ label: String, n: Int, on: Bool,
                       warn: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
+                if warn {
+                    Circle()
+                        .fill(on ? Color.white : Theme.red)
+                        .frame(width: 5, height: 5)
+                }
                 Text(label)
-                    .font(.system(size: 13, weight: on ? .semibold : .regular))
+                    .font(.system(size: 12.5, weight: on ? .semibold : .regular))
+                    .lineLimit(1)
                 Text("\(n)")
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .opacity(0.55)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .frame(height: 33)
             .background(
                 on ? (warn ? Theme.red : Theme.accentDeep) : Theme.inset,
