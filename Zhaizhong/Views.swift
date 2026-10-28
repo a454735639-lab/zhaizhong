@@ -8,10 +8,11 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $store.tab) {
             RecordListView()
-                .tabItem { Label("查询", systemImage: "magnifyingglass") }
+                .tabItem { Label("查询", systemImage: "list.bullet.rectangle") }
+                .badge(store.anomalyCount)
                 .tag(0)
             RegionStatsView()
-                .tabItem { Label("区域", systemImage: "chart.pie") }
+                .tabItem { Label("区域", systemImage: "chart.bar.xaxis") }
                 .tag(1)
             DataView()
                 .tabItem { Label("数据", systemImage: "externaldrive") }
@@ -47,120 +48,153 @@ struct RecordListView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if store.dataset.records.isEmpty {
-                    Section {
-                        EmptyHint(icon: "tray.and.arrow.down",
-                                  title: "还没有数据",
-                                  message: "到「数据」页导入 Excel，或把表格共享给本 App")
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+            content
+                .background { Theme.panel.ignoresSafeArea() }
+                .navigationTitle("合同档案")
+                .navigationBarTitleDisplayMode(.inline)
+                // 搜索栏 + 状态快筛固定顶部，不随列表滚动
+                .safeAreaInset(edge: .top, spacing: 0) { topBar }
+                .toolbar {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Menu {
+                            Button {
+                                exportCurrent()
+                            } label: {
+                                Label("导出当前结果（\(store.results.count) 条）", systemImage: "square.and.arrow.up")
+                            }
+                            .disabled(store.results.isEmpty)
+
+                            Button {
+                                showFilters = true
+                            } label: {
+                                Label("筛选", systemImage: "line.3.horizontal.decrease.circle")
+                            }
+                        } label: {
+                            Image(systemName: store.isFiltering
+                                  ? "line.3.horizontal.decrease.circle.fill"
+                                  : "ellipsis.circle")
+                        }
                     }
-                } else {
-                    Section {
-                        StatStrip()
-                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                    }
+                }
+                .navigationDestination(for: Record.self) { RecordDetailView(record: $0) }
+                .sheet(isPresented: $showFilters) { FilterSheet() }
+                .sheet(isPresented: $showShare) {
+                    if let u = shareURL { ShareSheet(items: [u]) }
+                }
+                .alert("导出失败", isPresented: Binding(
+                    get: { exportError != nil },
+                    set: { if !$0 { exportError = nil } }
+                )) {
+                    Button("好", role: .cancel) { exportError = nil }
+                } message: {
+                    Text(exportError ?? "")
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if store.dataset.records.isEmpty {
+            ScrollView {
+                EmptyHint(icon: "tray.and.arrow.down",
+                          title: "还没有数据",
+                          message: "到「数据」页导入 Excel，或把表格共享给本 App")
+                    .padding(.top, 24)
+            }
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 9) {
+                    StatStrip()
+                        .padding(.horizontal, 16)
+                        .padding(.top, 6)
 
                     if store.results.isEmpty {
-                        Section {
-                            EmptyHint(icon: "magnifyingglass",
-                                      title: "没有匹配记录",
-                                      message: store.isFiltering ? "换个姓名/编号或清除筛选试试" : "输入姓名、档案编号或合同编号开始搜索")
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
-                        }
+                        EmptyHint(icon: "magnifyingglass",
+                                  title: "没有匹配记录",
+                                  message: store.isFiltering
+                                    ? "换个姓名/编号或清除筛选试试"
+                                    : "输入姓名、档案编号或合同编号开始搜索")
                     } else {
-                        Section {
-                            ForEach(store.results) { r in
-                                Button { path.append(r) } label: {
-                                    FeedRow(record: r).contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .listRowSeparator(.hidden)
-                                .listRowBackground(Color.clear)
-                            }
-                        } header: {
-                            Text(store.isFiltering ? "筛选结果 \(store.results.count) 条" : "全部 \(store.results.count) 条")
-                                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.sub)
-                        }
-                    }
-                }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Theme.panel)
-            .navigationTitle("合同档案")
-            .navigationBarTitleDisplayMode(.inline)
-            // 搜索栏 + 状态快筛固定顶部，不随列表滚动
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    commandBar
-                    if !store.dataset.records.isEmpty {
-                        FilterChips().padding(.vertical, 8)
-                    }
-                }
-                .background(.bar)
-            }
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            exportCurrent()
-                        } label: {
-                            Label("导出当前结果（\(store.results.count) 条）", systemImage: "square.and.arrow.up")
-                        }
-                        .disabled(store.results.isEmpty)
+                        resultHeader
 
-                        Button {
-                            showFilters = true
-                        } label: {
-                            Label("筛选", systemImage: "line.3.horizontal.decrease.circle")
+                        ForEach(store.results) { r in
+                            Button { path.append(r) } label: {
+                                FeedRow(record: r).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 16)
                         }
-                    } label: {
-                        Image(systemName: store.isFiltering
-                              ? "line.3.horizontal.decrease.circle.fill"
-                              : "ellipsis.circle")
                     }
                 }
+                .padding(.bottom, 28)
             }
-            .navigationDestination(for: Record.self) { RecordDetailView(record: $0) }
-            .sheet(isPresented: $showFilters) { FilterSheet() }
-            .sheet(isPresented: $showShare) {
-                if let u = shareURL { ShareSheet(items: [u]) }
+            .scrollDismissesKeyboard(.immediately)
+        }
+    }
+
+    private var resultHeader: some View {
+        HStack(spacing: 8) {
+            Text(store.isFiltering ? "筛选结果" : "全部")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+            Text("\(store.results.count)")
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Theme.ink)
+            Spacer(minLength: 6)
+            if store.isFiltering {
+                Button { store.clearFilters() } label: {
+                    Text("清除筛选")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.accent)
+                }
+                .buttonStyle(.plain)
             }
-            .alert("导出失败", isPresented: Binding(
-                get: { exportError != nil },
-                set: { if !$0 { exportError = nil } }
-            )) {
-                Button("好", role: .cancel) { exportError = nil }
-            } message: {
-                Text(exportError ?? "")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 13)
+        .padding(.bottom, 1)
+    }
+
+    private var topBar: some View {
+        VStack(spacing: 0) {
+            commandBar
+            if !store.dataset.records.isEmpty {
+                FilterChips().padding(.top, 2).padding(.bottom, 10)
             }
+        }
+        .background(.bar)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.line).frame(height: 0.5)
         }
     }
 
     /// 命令栏：搜索（固定顶栏）
     private var commandBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Theme.accent)
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(store.query.isEmpty ? Theme.faint : Theme.accent)
             TextField("搜索姓名或档案编号", text: $store.query)
+                .font(.system(size: 14.5))
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
             if !store.query.isEmpty {
                 Button { store.query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.sub)
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.faint)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 11).padding(.vertical, 9)
+        .padding(.horizontal, 12).padding(.vertical, 9)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(store.query.isEmpty ? Theme.line : Theme.accent.opacity(0.5), lineWidth: 1))
+        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
+        .animation(.easeOut(duration: 0.15), value: store.query.isEmpty)
     }
 
     private func exportCurrent() {
@@ -248,7 +282,8 @@ struct FilterSheet: View {
                     .foregroundStyle(isOn.wrappedValue ? Theme.accent : Color.secondary)
                 Text(name.isEmpty ? "（空）" : name).foregroundStyle(.primary)
                 Spacer(minLength: 8)
-                Text("\(count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text("\(count)")
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
             // 整行可点：撑满宽度 + 44pt 最小高度
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -274,19 +309,28 @@ struct FilterSheet: View {
 private struct DocLine: View {
     let name: String
     let value: String
-    var color: Color = .secondary
+    var color: Color = Theme.sub
     var isLast: Bool = false
 
     var body: some View {
-        HStack {
-            Text(name).font(.subheadline)
-            Spacer()
-            Text(value).font(.subheadline).fontWeight(.medium).foregroundStyle(color)
+        HStack(spacing: 10) {
+            Text(name)
+                .font(.system(size: 13.5))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(color)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
         }
-        .padding(.vertical, 9).padding(.horizontal, 12)
+        .padding(.vertical, 10).padding(.horizontal, 14)
         .background(Theme.card)
         .overlay(alignment: .bottom) {
-            if !isLast { Rectangle().fill(Theme.line).frame(height: 0.5) }
+            if !isLast {
+                Rectangle().fill(Theme.line.opacity(0.7)).frame(height: 0.5).padding(.leading, 14)
+            }
         }
     }
 }
@@ -300,47 +344,26 @@ private struct CollapsibleHead: View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) { open.toggle() }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(Theme.red.opacity(0.55)).frame(width: 3, height: 12)
                 Text(text)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.sub)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.red)
                     .textCase(.uppercase)
+                    .kerning(0.4)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Theme.sub)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.faint)
                     .rotationEffect(.degrees(open ? 180 : 0))
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(Color(uiColor: .tertiarySystemFill),
-                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(Theme.inset, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 6)
-    }
-}
-
-/// 详情页小节标题
-private struct SectionHead: View {
-    let text: String
-    var warn: Bool = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            if warn {
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                    .fill(Theme.red).frame(width: 3, height: 13)
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.caption2).foregroundStyle(Theme.red)
-            }
-            Text(text)
-                .font(warn ? .caption.weight(.bold) : .caption.weight(.semibold))
-                .foregroundStyle(warn ? Theme.red : Theme.sub)
-                .textCase(.uppercase)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 6)
+        .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 7)
     }
 }
 
@@ -389,7 +412,7 @@ struct RecordDetailView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                SectionHead(text: "基本信息")
+                SectionLabel(text: "基本信息")
 
                 RecordHeaderCard(record: record, items: infoItems, fileStatus: record.fileStatus)
                     .background(alignment: .bottom) {
@@ -403,38 +426,39 @@ struct RecordDetailView: View {
                             .frame(height: 1)
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 8)
                     .padding(.bottom, 4)
 
-                SectionHead(text: "已归档材料 · \(filedPairs.count) 项")
+                SectionLabel(text: "已归档材料", count: "\(filedPairs.count) 项")
                 VStack(spacing: 0) {
                     if filedPairs.isEmpty {
-                        Text("无").font(.subheadline).foregroundStyle(.secondary)
+                        Text("无")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(Theme.faint)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 9).padding(.horizontal, 12)
+                            .padding(.vertical, 11).padding(.horizontal, 14)
                     }
                     ForEach(Array(filedPairs.enumerated()), id: \.element.id) { i, item in
                         DocLine(name: item.name, value: item.value, isLast: i == filedPairs.count - 1)
                     }
                 }
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(Theme.line, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(.horizontal, 16)
 
                 if !anomalyItems.isEmpty {
-                    SectionHead(text: "异常材料 · \(anomalyItems.count) 项", warn: true)
+                    SectionLabel(text: "异常材料", count: "\(anomalyItems.count) 项", warn: true)
                     VStack(spacing: 0) {
                         ForEach(Array(anomalyItems.enumerated()), id: \.offset) { i, item in
                             DocLine(name: item.name, value: item.value, color: Theme.amber,
                                     isLast: i == anomalyItems.count - 1)
                         }
                     }
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Theme.line, lineWidth: 1))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Theme.amber.opacity(0.35), lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .padding(.horizontal, 16)
                 }
 
@@ -448,17 +472,17 @@ struct RecordDetailView: View {
                                         isLast: i == missingItems.count - 1)
                             }
                         }
-                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .strokeBorder(Theme.line, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .padding(.horizontal, 16)
                     }
                 }
             }
-            .padding(.bottom, 24)
+            .padding(.bottom, 28)
         }
-        .background(Theme.panel)
+        .background { Theme.panel.ignoresSafeArea() }
         .navigationTitle(heroHidden ? navTitle : "客户详情")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -491,99 +515,27 @@ struct DataView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    dataHero
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+            ScrollView {
+                VStack(spacing: 0) {
+                    hero
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+
+                    SectionLabel(text: "当前数据集")
+                    datasetCard
+
+                    SectionLabel(text: "工具")
+                    toolsCard
+
+                    SectionLabel(text: "外观")
+                    appearanceCard
+
+                    SectionLabel(text: "说明")
+                    notesCard
                 }
-
-                Section {
-                    Button { showPicker = true } label: {
-                        Label("选择 Excel 文件（.xlsx）", systemImage: "square.and.arrow.down")
-                    }
-                    .disabled(store.importing)
-
-                    if store.importing {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("正在解析…").foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text("导入")
-                } footer: {
-                    Text("导入会替换当前数据，原 Excel 不受影响。\n也可以直接在「文件」App 里长按 Excel → 共享 → 债重查询。\n（本 App 的文件夹已从「文件」App 隐藏，客户名单不再对外可见。）")
-                }
-
-                Section {
-                    Button { store.runSelfTest(); showLog = true } label: {
-                        Label("运行诊断", systemImage: "stethoscope")
-                    }
-                    .disabled(store.importing)
-
-                    if !store.importLog.isEmpty {
-                        Button { showLog = true } label: {
-                            HStack {
-                                Label("查看日志（\(store.importLog.count) 行）", systemImage: "doc.text.magnifyingglass")
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2).foregroundStyle(.tertiary)
-                            }
-                        }
-                    }
-                } header: {
-                    Text("诊断")
-                } footer: {
-                    if store.importLog.isEmpty {
-                        Text("导入失败时先点「运行诊断」，日志会写在这里。")
-                    }
-                }
-
-                Section {
-                    Button {
-                        do {
-                            shareURL = try store.exportURL(records: store.dataset.records)
-                            showShare = true
-                        } catch {
-                            notify("导出失败：" + error.localizedDescription)
-                        }
-                    } label: {
-                        Label("导出全部（\(store.dataset.records.count) 条）", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(store.dataset.records.isEmpty)
-
-                    Button(role: .destructive) { confirmReset = true } label: {
-                        Label("清空数据", systemImage: "trash")
-                    }
-                    .disabled(store.dataset.records.isEmpty)
-                } header: {
-                    Text("导出 / 清空")
-                }
-
-                Section {
-                    Picker("外观模式", selection: $store.appearance) {
-                        Text("跟随系统").tag(0)
-                        Text("浅色").tag(1)
-                        Text("深色").tag(2)
-                    }
-                } header: {
-                    Text("外观")
-                }
-
-                Section {
-                    Label("搜索匹配姓名、档案编号或合同编号", systemImage: "magnifyingglass")
-                    Label("筛选支持状态 / 区域 / 材料异常", systemImage: "line.3.horizontal.decrease.circle")
-                    Label("数据全部离线，不联网、不上传", systemImage: "lock.shield")
-                    Label("名单落在受保护目录，锁屏后读不到", systemImage: "lock.doc")
-                } header: {
-                    Text("说明")
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .padding(.bottom, 28)
             }
-            .listStyle(.insetGrouped)
+            .background { Theme.panel.ignoresSafeArea() }
             .navigationTitle("数据")
             .sheet(isPresented: $showPicker) {
                 DocumentPicker { url in
@@ -629,62 +581,245 @@ struct DataView: View {
         }
     }
 
-    private var dataHero: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 0) {
-                heroCell("记录条数", "\(store.dataset.records.count)", Theme.accent)
-                heroDivider
-                heroCell("数据来源", store.isCustomData ? "已导入" : "未导入",
-                         store.isCustomData ? Theme.accent : Theme.sub)
+    // MARK: Hero
+
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "tablecells")
+                    .font(.system(size: 9, weight: .bold))
+                Text("EXCEL 名单")
+                    .font(.system(size: 10, weight: .bold))
+                    .kerning(0.8)
             }
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
-            if !store.isCustomData {
-                HStack(spacing: 6) {
-                    Image(systemName: "info.circle").font(.caption2)
-                    Text("还没有数据，用下面任一方式导入 Excel").font(.caption)
-                }
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(.white.opacity(0.92))
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(store.dataset.records.count)")
+                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText())
+                Text("条记录")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.78))
             }
-            VStack(alignment: .leading, spacing: 4) {
-                if !store.dataset.source.isEmpty {
+            .padding(.top, 13)
+
+            Text(store.isCustomData
+                 ? "已导入，往下可查看来源与更新时间"
+                 : "还没有数据，用下面的按钮导入 Excel")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.72))
+                .padding(.top, 3)
+
+            HStack(spacing: 8) {
+                Button { showPicker = true } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "doc.text").font(.caption2)
-                        Text(store.dataset.source)
-                            .font(.caption)
-                            .lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "square.and.arrow.down")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("选择 Excel 文件")
+                            .font(.system(size: 13.5, weight: .semibold))
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.accentDeep)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
-                if !store.dataset.generatedAt.isEmpty {
-                    HStack(spacing: 6) {
-                        Image(systemName: "clock").font(.caption2)
-                        Text("更新于 \(store.dataset.generatedAt)").font(.caption)
-                    }
-                    .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .disabled(store.importing)
+
+                Button { store.runSelfTest(); showLog = true } label: {
+                    Image(systemName: "stethoscope")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 46, height: 40)
+                        .background(.white.opacity(0.18),
+                                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(.white.opacity(0.26), lineWidth: 1))
                 }
+                .buttonStyle(.plain)
+                .disabled(store.importing)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 15)
+
+            if store.importing {
+                HStack(spacing: 7) {
+                    ProgressView().tint(.white).scaleEffect(0.8)
+                    Text("正在解析…")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+                .padding(.top, 11)
+            }
         }
-        .card()
+        .padding(17)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.heroGradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+        )
+    }
+
+    // MARK: 卡片
+
+    private var datasetCard: some View {
+        VStack(spacing: 0) {
+            infoRow("数据来源", store.dataset.source.isEmpty ? "—" : store.dataset.source, truncate: true)
+            divider
+            infoRow("更新时间", store.dataset.generatedAt.isEmpty ? "—" : store.dataset.generatedAt)
+            divider
+            infoRow("记录条数", "\(store.dataset.records.count) 条")
+        }
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(Theme.line, lineWidth: 1))
+        .padding(.horizontal, 16)
+    }
+
+    private var toolsCard: some View {
+        VStack(spacing: 0) {
+            actionRow("导入 Excel 文件", icon: "square.and.arrow.down",
+                      tint: Theme.accent, disabled: store.importing) { showPicker = true }
+            divider
+            actionRow("运行诊断", icon: "stethoscope", tint: Theme.amber,
+                      trailing: store.importLog.isEmpty ? nil : "\(store.importLog.count) 行",
+                      disabled: store.importing) {
+                store.runSelfTest()
+                showLog = true
+            }
+            if !store.importLog.isEmpty {
+                divider
+                actionRow("查看日志", icon: "doc.text.magnifyingglass", tint: Theme.sub) {
+                    showLog = true
+                }
+            }
+            divider
+            actionRow("导出全部", icon: "square.and.arrow.up", tint: Theme.accent,
+                      trailing: "\(store.dataset.records.count) 条",
+                      disabled: store.dataset.records.isEmpty) { exportAll() }
+            divider
+            actionRow("清空数据", icon: "trash", tint: Theme.red,
+                      disabled: store.dataset.records.isEmpty) { confirmReset = true }
+        }
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(Theme.line, lineWidth: 1))
+        .padding(.horizontal, 16)
+    }
+
+    private var appearanceCard: some View {
+        Picker("外观模式", selection: $store.appearance) {
+            Text("跟随系统").tag(0)
+            Text("浅色").tag(1)
+            Text("深色").tag(2)
+        }
+        .pickerStyle(.segmented)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(Theme.line, lineWidth: 1))
+        .padding(.horizontal, 16)
+    }
+
+    private var notesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            note("magnifyingglass", "搜索匹配姓名、档案编号或合同编号")
+            note("line.3.horizontal.decrease.circle", "筛选支持状态 / 区域 / 材料异常")
+            note("lock.shield", "数据全部离线，不联网、不上传")
+            note("folder.badge.questionmark", "名单存在应用私有目录，不在「文件」App 里显示")
+            note("square.and.arrow.up.on.square", "也可以把 Excel 共享给本 App 直接导入")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(Theme.line, lineWidth: 1))
+        .padding(.horizontal, 16)
+    }
+
+    // MARK: 零件
+
+    private var divider: some View {
+        Rectangle().fill(Theme.line.opacity(0.7)).frame(height: 0.5).padding(.leading, 14)
+    }
+
+    private func infoRow(_ k: String, _ v: String, truncate: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Text(k).font(.system(size: 13)).foregroundStyle(Theme.sub)
+            Spacer(minLength: 8)
+            Text(v)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .truncationMode(truncate ? .middle : .tail)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+    }
+
+    private func note(_ icon: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.faint)
+                .frame(width: 16)
+            Text(text)
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func actionRow(_ title: String, icon: String, tint: Color,
+                           trailing: String? = nil, disabled: Bool = false,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 11) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(disabled ? Theme.faint : tint)
+                    .frame(width: 27, height: 27)
+                    .background((disabled ? Theme.faint : tint).opacity(0.11),
+                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Text(title)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(disabled ? Theme.faint : Theme.ink)
+                Spacer(minLength: 6)
+                if let trailing {
+                    Text(trailing)
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.faint)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.faint.opacity(0.6))
+            }
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+    }
+
+    // MARK: 动作
+
+    private func exportAll() {
+        do {
+            shareURL = try store.exportURL(records: store.dataset.records)
+            showShare = true
+        } catch {
+            notify("导出失败：" + error.localizedDescription)
+        }
     }
 
     private func notify(_ msg: String) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { alertMsg = msg }
-    }
-
-    private var heroDivider: some View {
-        Rectangle().fill(Theme.line).frame(width: 1, height: 30)
-    }
-
-    private func heroCell(_ k: String, _ v: String, _ c: Color) -> some View {
-        VStack(spacing: 1) {
-            Text(v).font(.title3.weight(.bold)).foregroundStyle(c).monospacedDigit()
-            Text(k).font(.caption2).foregroundStyle(Theme.sub)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
     }
 
     /// 兜底通道：把 .xlsx 放进「文件」App → 我的 iPhone → 债重查询，直接扫这个目录。
@@ -752,91 +887,163 @@ struct RegionStatsView: View {
 
     private var stats: [RegionStat] { store.regionStats }
 
-    private var totals: (Int, Int, Int) {
-        (stats.reduce(0) { $0 + $1.total },
-         stats.reduce(0) { $0 + $1.inStock },
-         stats.reduce(0) { $0 + $1.closed })
+    private var totals: (all: Int, inStock: Int, closed: Int, other: Int) {
+        let all = stats.reduce(0) { $0 + $1.total }
+        let inStock = stats.reduce(0) { $0 + $1.inStock }
+        let closed = stats.reduce(0) { $0 + $1.closed }
+        return (all, inStock, closed, max(0, all - inStock - closed))
     }
 
-    private func legend(_ name: String, _ n: Int, _ color: Color) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(name).font(.caption).foregroundStyle(Theme.sub)
-            Spacer(minLength: 8)
-            Text("\(n)").font(.caption).fontWeight(.semibold)
-        }
-    }
+    private var maxTotal: Int { max(1, stats.first?.total ?? 1) }
 
     var body: some View {
         NavigationStack {
-            List {
+            ScrollView {
                 if stats.isEmpty {
-                    Section {
-                        EmptyHint(icon: "chart.pie", title: "暂无统计数据",
-                                  message: "到「数据」页导入 Excel 后这里会按区域汇总")
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
-                    }
+                    EmptyHint(icon: "chart.bar.xaxis",
+                              title: "暂无统计数据",
+                              message: "到「数据」页导入 Excel 后这里会按区域汇总")
+                        .padding(.top, 24)
                 } else {
-                    Section {
-                        VStack(spacing: 12) {
-                            HStack(spacing: 16) {
-                                Donut(colors: [Theme.accent, Theme.sub, Theme.amber, Theme.red],
-                                      values: [totals.1, totals.2,
-                                               max(0, totals.0 - totals.1 - totals.2), 0])
-                                    .frame(width: 92, height: 92)
-                                VStack(alignment: .leading, spacing: 6) {
-                                    legend("在库", totals.1, Theme.accent)
-                                    legend("已结清", totals.2, Theme.sub)
-                                    legend("其他", max(0, totals.0 - totals.1 - totals.2), Theme.amber)
-                                }
-                            }
-                        }
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    }
+                    VStack(spacing: 0) {
+                        totalCard
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
 
-                    Section("区域 Top 10") {
-                        ForEach(Array(Array(stats.prefix(10)).enumerated()), id: \.offset) { _, s in
-                            RankRow(label: s.region, value: s.total,
-                                    maxValue: stats.first?.total ?? 1)
-                        }
-                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                    }
+                        SectionLabel(text: "区域分布",
+                                     count: "共 \(stats.count) 个区域")
 
-                    if let top = stats.first {
-                        Section("最大区域 · 点按查看") {
-                            Button {
-                                store.regionFilter = [top.region]
-                                store.statusFilter = []
-                                store.onlyAnomaly = false
-                                store.tab = 0
-                            } label: {
-                                HStack(spacing: 9) {
-                                    Text(top.region).font(.headline)
-                                    Spacer()
-                                    Text("\(top.total)").font(.subheadline).foregroundStyle(Theme.sub)
-                                    Text("查看 ›").font(.caption).foregroundStyle(Theme.accent)
-                                }
-                            }
-                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                            .listRowBackground(Color.clear)
+                        rankCard
+
+                        if !store.dataset.source.isEmpty {
+                            Text("数据源：\(store.dataset.source)\n更新于 \(store.dataset.generatedAt)")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.faint)
+                                .lineSpacing(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 20)
+                                .padding(.top, 16)
                         }
                     }
-                }
-
-                if !store.dataset.source.isEmpty {
-                    Section {
-                        Text("数据源：\(store.dataset.source)\n更新时间：\(store.dataset.generatedAt)")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
+                    .padding(.bottom, 28)
                 }
             }
-            .listStyle(.insetGrouped)
+            .background { Theme.panel.ignoresSafeArea() }
             .navigationTitle("区域统计")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private var totalCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("区域档案总量")
+                        .font(.system(size: 11, weight: .semibold))
+                        .kerning(0.4)
+                        .foregroundStyle(Theme.faint)
+                    Text("\(totals.all)")
+                        .font(.system(size: 36, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.ink)
+                        .contentTransition(.numericText())
+                }
+                Spacer(minLength: 6)
+                Donut(colors: [Theme.accent, Theme.sub, Theme.amber],
+                      values: [totals.inStock, totals.closed, totals.other],
+                      lineWidth: 11)
+                    .frame(width: 66, height: 66)
+            }
+
+            StackedBar(segments: [(Theme.accent, totals.inStock),
+                                  (Theme.sub, totals.closed),
+                                  (Theme.amber, totals.other)],
+                       height: 7)
+                .padding(.top, 15)
+
+            HStack(spacing: 14) {
+                legend("在库", totals.inStock, Theme.accent)
+                legend("已结清", totals.closed, Theme.sub)
+                legend("其他", totals.other, Theme.amber)
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 10)
+
+            if let top = stats.first {
+                Divider().overlay(Theme.line).padding(.top, 13)
+                Button {
+                    store.regionFilter = [top.region]
+                    store.statusFilter = []
+                    store.onlyAnomaly = false
+                    store.tab = 0
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("最大区域")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Theme.sub)
+                        Text(top.region)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                        Spacer(minLength: 6)
+                        Text("\(top.total) 条")
+                            .font(.system(size: 12, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.faint)
+                        HStack(spacing: 2) {
+                            Text("查看")
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                    }
+                    .padding(.top, 11)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .strokeBorder(Theme.line, lineWidth: 1))
+    }
+
+    private var rankCard: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(stats.prefix(15).enumerated()), id: \.element.id) { idx, s in
+                RankRow(rank: idx + 1,
+                        label: s.region,
+                        value: s.total,
+                        maxValue: maxTotal,
+                        percent: totals.all > 0 ? Double(s.total) / Double(totals.all) : 0) {
+                    store.regionFilter = [s.region]
+                    store.statusFilter = []
+                    store.onlyAnomaly = false
+                    store.tab = 0
+                }
+                if idx < min(15, stats.count) - 1 {
+                    Rectangle().fill(Theme.line.opacity(0.7)).frame(height: 0.5)
+                        .padding(.leading, 24)
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(Theme.line, lineWidth: 1))
+        .padding(.horizontal, 16)
+    }
+
+    private func legend(_ name: String, _ n: Int, _ color: Color) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(name)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.sub)
+            Text("\(n)")
+                .font(.system(size: 11.5, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.ink)
         }
     }
 }
