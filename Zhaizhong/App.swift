@@ -10,20 +10,35 @@ struct ZhaizhongApp: App {
     }
 }
 
+/// 导入结果「条数骤降」时等待用户确认
+struct PendingReplace {
+    let result: ImportParser.Result
+    let source: String
+    let oldCount: Int
+    var newCount: Int { result.records.count }
+}
+
 @MainActor
 final class Store: ObservableObject {
     /// 上次退出时的设置（搜索词 / 筛选 / 标签页）持久化在 UserDefaults，重进恢复。
     private let defaults = UserDefaults.standard
 
+    /// 空白字符：含中文输入法常打出的全角空格 U+3000
+    private static let padChars = CharacterSet.whitespacesAndNewlines
+        .union(CharacterSet(charactersIn: "\u{3000}"))
+
     /// 输入防抖：连打时只在停顿后重算，避免每个字符都全表扫
     private var queryTask: Task<Void, Never>?
     @Published var query = "" {
         didSet {
-            defaults.set(query, forKey: "ui.query")
             queryTask?.cancel()
             queryTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 120_000_000)
                 guard !Task.isCancelled else { return }
+                // 防抖之后再落盘：原来每个字符都写一次 UserDefaults
+                if defaults.string(forKey: "ui.query") != query {
+                    defaults.set(query, forKey: "ui.query")
+                }
                 dirty()
             }
         }
@@ -42,6 +57,8 @@ final class Store: ObservableObject {
 
     @Published private(set) var dataset: Dataset = .empty
     @Published private(set) var isCustomData = false
+    /// 是否存在上一版数据（「回滚到上次导入」）
+    @Published private(set) var canRollback = false
     // 派生结果：只在筛选条件或数据变化时算一次。
     // 之前是 computed property，body 里被读 11 次 → 每次渲染全表扫 11 遍。
     @Published private(set) var results: [Record] = []
@@ -51,6 +68,8 @@ final class Store: ObservableObject {
     @Published private(set) var inStockCount = 0
     @Published private(set) var closedCount = 0
     @Published private(set) var anomalyCount = 0
+    /// 条数骤降、等待用户确认的导入结果
+    @Published private(set) var pendingReplace: PendingReplace?
 
     private var ready = false
 
@@ -84,7 +103,9 @@ final class Store: ObservableObject {
 
     func reload() {
         Dataset.migrateLegacyIfNeeded()
-        isCustomData = FileManager.default.fileExists(atPath: Dataset.userURL.path)
+        let fm = FileManager.default
+        isCustomData = fm.fileExists(atPath: Dataset.userURL.path)
+        canRollback = fm.fileExists(atPath: Dataset.prevURL.path)
         dataset = Dataset.loadEffective()
         // apply() 不会写入空数据集，所以「文件在、记录为空」只可能是文件损坏
         if isCustomData, dataset.records.isEmpty {
@@ -102,7 +123,7 @@ final class Store: ObservableObject {
 
     /// 一趟遍历同时算：结果集、各区域/状态计数、区域统计、三个汇总数
     private func recompute() {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let q = query.trimmingCharacters(in: Self.padChars).lowercased()
         let hasQuery = !q.isEmpty
         let hasRegion = !regionFilter.isEmpty
         let hasStatus = !statusFilter.isEmpty
@@ -175,17 +196,101 @@ final class Store: ObservableObject {
 
     // MARK: - 导入 / 导出
 
-    /// 落地解析结果并刷新（解析在后台线程做完再调这里）
-    func apply(_ r: ImportParser.Result, sourceName: String) throws {
+    /// 落地解析结果并刷新（解析在后台线程做完再调这里）。
+    /// 返回 true 表示这次导入「条数骤降」，已挂起等待用户确认，尚未写盘。
+    @discardableResult
+    func apply(_ r: ImportParser.Result, sourceName: String) throws -> Bool {
         guard !r.records.isEmpty else { throw ImportError.empty }
-        let ds = Dataset(
-            headers: r.headers,
-            records: r.records,
-            generatedAt: Self.stamp(),
-            source: sourceName
-        )
-        try ds.save(to: Dataset.userURL)
+        let oldCount = dataset.records.count
+        // 条数不到原有的一半，几乎都是选错文件 / 选错工作表 / 在 Excel 里筛选过再导出。
+        // 这种情况不再直接覆盖，先问一句。
+        if oldCount > 20 && r.records.count * 2 < oldCount {
+            pendingReplace = PendingReplace(result: r, source: sourceName, oldCount: oldCount)
+            return true
+        }
+        try commit(r, sourceName: sourceName)
+        return false
+    }
+
+    /// 用户确认「就是要替换」
+    func confirmReplace() {
+        guard let p = pendingReplace else { return }
+        pendingReplace = nil
+        do {
+            try commit(p.result, sourceName: p.source)
+            noteImport("✓ 已替换为 \(p.newCount) 条（原 \(p.oldCount) 条，可在「数据」页回滚）")
+        } catch {
+            noteImport("✗ 保存失败：\(error.localizedDescription)")
+            importMessage = "保存失败：" + error.localizedDescription
+        }
+    }
+
+    func cancelReplace() {
+        guard let p = pendingReplace else { return }
+        pendingReplace = nil
+        noteImport("· 已取消替换，保留原 \(dataset.records.count) 条（新文件解析出 \(p.newCount) 条）")
+    }
+
+    /// 一笔事务：tmp 落盘 → 旧文件留档 → 换新 → 失败则还原
+    private func commit(_ r: ImportParser.Result, sourceName: String) throws {
+        let ds = Dataset(headers: r.headers,
+                         records: r.records,
+                         generatedAt: Self.stamp(),
+                         source: sourceName)
+        let fm = FileManager.default
+        try? fm.removeItem(at: Dataset.tmpURL)
+        try ds.save(to: Dataset.tmpURL)
+
+        if fm.fileExists(atPath: Dataset.userURL.path) {
+            try? fm.removeItem(at: Dataset.prevURL)
+            try? fm.copyItem(at: Dataset.userURL, to: Dataset.prevURL)
+            Dataset.markNoBackup(Dataset.prevURL)
+        }
+        do {
+            if fm.fileExists(atPath: Dataset.userURL.path) {
+                try fm.removeItem(at: Dataset.userURL)
+            }
+            try fm.moveItem(at: Dataset.tmpURL, to: Dataset.userURL)
+        } catch {
+            // 换文件失败：把上一版放回去，别让用户既没有新数据也没有旧数据
+            if fm.fileExists(atPath: Dataset.prevURL.path),
+               !fm.fileExists(atPath: Dataset.userURL.path) {
+                try? fm.copyItem(at: Dataset.prevURL, to: Dataset.userURL)
+            }
+            throw error
+        }
+        Dataset.markNoBackup(Dataset.userURL)
         reload()
+    }
+
+    /// 回滚到上一版（把 records.json 与 records.prev.json 对调，来回都能走）
+    func rollback() {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: Dataset.prevURL.path),
+              fm.fileExists(atPath: Dataset.userURL.path) else {
+            noteImport("· 没有可回滚的上一版数据")
+            return
+        }
+        do {
+            try? fm.removeItem(at: Dataset.tmpURL)
+            try fm.moveItem(at: Dataset.userURL, to: Dataset.tmpURL)
+            try fm.moveItem(at: Dataset.prevURL, to: Dataset.userURL)
+            try fm.moveItem(at: Dataset.tmpURL, to: Dataset.prevURL)
+        } catch {
+            noteImport("✗ 回滚失败：\(error.localizedDescription)")
+            importMessage = "回滚失败：" + error.localizedDescription
+            return
+        }
+        Dataset.markNoBackup(Dataset.userURL)
+        Dataset.markNoBackup(Dataset.prevURL)
+        clearFilters()
+        reload()
+        noteImport("✓ 已回滚，当前 \(dataset.records.count) 条")
+    }
+
+    static var exportDir: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("债重导出", isDirectory: true)
     }
 
     func exportURL(records: [Record]) throws -> URL {
@@ -193,14 +298,19 @@ final class Store: ObservableObject {
         let data = XLSXWriter.build(sheetName: "已登记名单（总表）",
                                     headers: ImportParser.expectedHeaders,
                                     rows: rows)
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("债重导出", isDirectory: true)
+        let dir = Self.exportDir
         // 上次导出的临时文件不再需要，先清掉（导出后已被分享面板复制走）
         try? FileManager.default.removeItem(at: dir)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("债重查询-\(Self.exportFormatter.string(from: Date())).xlsx")
-        try data.write(to: url, options: .atomic)
+        // 导出文件含全量姓名/合同编号，和 records.json 一样按「锁屏不可读」写
+        try data.write(to: url, options: [.atomic, .completeFileProtection])
         return url
+    }
+
+    /// 分享结束后清掉临时 xlsx：里面是全量客户名单，不该长期留在 tmp
+    func cleanupExports() {
+        try? FileManager.default.removeItem(at: Self.exportDir)
     }
 
     private static let exportFormatter: DateFormatter = {
@@ -212,12 +322,15 @@ final class Store: ObservableObject {
 
     /// 清空用户数据，回到空列表（App 不带内置数据）
     func resetToEmpty() {
-        try? FileManager.default.removeItem(at: Dataset.userURL)
+        let fm = FileManager.default
+        try? fm.removeItem(at: Dataset.userURL)
+        try? fm.removeItem(at: Dataset.prevURL)
+        try? fm.removeItem(at: Dataset.tmpURL)
         clearFilters()
         reload()
     }
 
-    // MARK: - 导入（统一入口，文件选择器 / 共享打开 / 扫 Documents 都走这里）
+    // MARK: - 导入（统一入口，文件选择器 / 共享打开 都走这里）
 
     @Published var importLog: [String] = []
     @Published var importMessage: String?
@@ -268,10 +381,14 @@ final class Store: ObservableObject {
                     self.importMessage = "解析失败：" + e.localizedDescription
                 case .success(let r):
                     do {
-                        try self.apply(r, sourceName: name)
-                        var m = "✓ 导入成功 \(r.records.count) 条（工作表：\(r.sheetName)）"
-                        if !r.warnings.isEmpty { m += " ⚠︎ " + r.warnings.joined(separator: "；") }
-                        self.noteImport(m)
+                        let needsConfirm = try self.apply(r, sourceName: name)
+                        if needsConfirm {
+                            self.noteImport("⚠︎ 新文件只解析出 \(r.records.count) 条，不到原有的一半，等待确认")
+                        } else {
+                            var m = "✓ 导入成功 \(r.records.count) 条（工作表：\(r.sheetName)）"
+                            if !r.warnings.isEmpty { m += " ⚠︎ " + r.warnings.joined(separator: "；") }
+                            self.noteImport(m)
+                        }
                     } catch {
                         self.noteImport("✗ 保存失败：\(error.localizedDescription)")
                         self.importMessage = "保存失败：" + error.localizedDescription
@@ -281,50 +398,70 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Documents 目录里的候选 .xlsx（新到旧）
-    func documentsXLSX() -> [URL] {
-        let fm = FileManager.default
-        guard let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first else { return [] }
-        let files = (try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil)) ?? []
-        return files
-            .filter { $0.pathExtension.lowercased() == "xlsx" && !$0.lastPathComponent.hasPrefix("~$") }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
-    }
-
-    /// 逐项自检，写进 importLog
+    /// 逐项自检当前数据，写进 importLog。
+    /// 原来扫 Documents 目录找 xlsx 自检——v2.3.0 关掉文件共享后那个目录恒为空，
+    /// 诊断永远停在「跳过解析自检」，等于没做。现在改成体检「已经导进来的这份数据」，
+    /// 那才是用户真正会出问题的地方。
     func runSelfTest() {
         importLog = []
         noteImport("— 诊断 " + Self.stamp() + " —")
         let fm = FileManager.default
 
-        if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
-            let files = (try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-            noteImport("Documents：\(docs.path)")
-            noteImport("· 目录内 \(files.count) 个文件")
-            for f in files.prefix(20) {
-                let sz = (try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
-                noteImport("  · \(f.lastPathComponent) \(sz)B")
-            }
+        // 1) 数据文件
+        if let a = try? fm.attributesOfItem(atPath: Dataset.userURL.path) {
+            let size = (a[.size] as? Int) ?? 0
+            let prot = (a[.protectionKey] as? FileProtectionType)?.rawValue ?? "未知"
+            noteImport("✓ 数据文件 \(size) 字节，保护等级 \(prot)")
         } else {
-            noteImport("✗ 取不到 Documents 目录")
+            noteImport("✗ 数据文件不存在：\(Dataset.userURL.path)")
+        }
+        if let a = try? fm.attributesOfItem(atPath: Dataset.prevURL.path) {
+            let size = (a[.size] as? Int) ?? 0
+            noteImport("· 上一版备份 \(size) 字节（可回滚）")
         }
 
-        noteImport("· 无内置数据（正常，数据靠导入）")
-
-        guard let p = documentsXLSX().first else {
-            noteImport("· Documents 里没有 .xlsx，跳过解析自检")
+        // 2) 记录完整性
+        let recs = dataset.records
+        guard !recs.isEmpty else {
+            noteImport("✗ 当前没有记录，先到上面导入 .xlsx")
             return
         }
-        do {
-            let d = try Data(contentsOf: p)
-            noteImport("✓ 读取 \(p.lastPathComponent) \(d.count) 字节")
-            let names = try XLSX.sheetNames(data: d)
-            noteImport("· 工作表 \(names.count) 个：" + names.prefix(5).joined(separator: " / "))
-            let r = try ImportParser.parse(data: d)
-            noteImport("✓ 解析 \(r.sheetName)：\(r.records.count) 条"
-                       + (r.warnings.isEmpty ? "" : " ⚠︎ " + r.warnings.joined(separator: "；")))
-        } catch {
-            noteImport("✗ 解析自检失败：\(error.localizedDescription)")
+        noteImport("✓ 记录 \(recs.count) 条，来源 \(dataset.source.isEmpty ? "未知" : dataset.source)")
+        if !dataset.generatedAt.isEmpty { noteImport("· 导入时间 \(dataset.generatedAt)") }
+
+        let badDocs = recs.filter { $0.docs.count != DocCatalog.names.count }.count
+        noteImport(badDocs == 0
+                   ? "✓ 材料列 \(DocCatalog.names.count) 项齐全"
+                   : "✗ \(badDocs) 条记录的材料列数异常（应为 \(DocCatalog.names.count)）")
+
+        func fill(_ kp: KeyPath<Record, String>, _ label: String) {
+            let n = recs.reduce(0) { $0 + ($1[keyPath: kp].isEmpty ? 0 : 1) }
+            let mark = n == recs.count ? "✓" : "⚠︎"
+            noteImport("\(mark) \(label) \(n)/\(recs.count)"
+                       + (n == recs.count ? "" : "（\(recs.count - n) 条为空）"))
+        }
+        fill(\.name, "姓名")
+        fill(\.seq, "档案编号")
+        fill(\.region, "区域")
+        fill(\.agent, "按揭员")
+        fill(\.stockStatus, "在库状态")
+        fill(\.intakeDate, "进件时间")
+        fill(\.fileStatus, "档案状态")
+        fill(\.cabinet, "柜子编号")
+        fill(\.contractNo, "合同编号")
+
+        // 3) 分布
+        var byStatus: [String: Int] = [:]
+        for r in recs {
+            byStatus[r.stockStatus.isEmpty ? "(未填)" : r.stockStatus, default: 0] += 1
+        }
+        noteImport("· 状态分布：" + byStatus.sorted { $0.value > $1.value }
+            .map { "\($0.key) \($0.value)" }.joined(separator: " / "))
+        noteImport("· 材料异常 \(anomalyCount) 条，区域 \(regionStats.count) 个")
+
+        if !dataset.headers.isEmpty {
+            noteImport("· 表头 \(dataset.headers.count) 列："
+                       + dataset.headers.prefix(4).joined(separator: " / ") + " …")
         }
     }
 
