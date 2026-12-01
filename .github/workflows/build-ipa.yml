@@ -5,19 +5,34 @@ on:
   push:
     branches: [main]
 
+# 连推几次时取消排队中的旧构建，别让全量构建堆在队列里
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
 jobs:
   build:
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cache XcodeGen
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: xcodegen-${{ runner.os }}-42
+
       - name: Install XcodeGen
-        run: brew install xcodegen
+        # objectVersion 由 project.yml 指定，不必再 sed 改 pbxproj
+        # （原来那行依赖 xcodegen 的输出格式，换版本就会静默失效）
+        run: command -v xcodegen >/dev/null || brew install xcodegen
 
       - name: Generate project
-        run: |
-          xcodegen generate
-          sed -i '' -E 's/objectVersion = [0-9]+;/objectVersion = 56;/' Zhaizhong.xcodeproj/project.pbxproj
+        run: xcodegen generate
 
       - name: Build (unsigned)
         run: |
