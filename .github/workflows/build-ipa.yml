@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
 
+# 连推几次时取消排队中的旧构建，别让全量构建堆在队列里
+concurrency:/n  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
