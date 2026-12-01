@@ -92,7 +92,8 @@ struct ZipReader {
     /// 单个条目解压后的体积上限
     private static let maxEntrySize = 256 << 20
 
-    private static func inflate(_ src: [UInt8], _ size: Int) -> [UInt8]? {
+    /// raw DEFLATE 解压。除了读 xlsx，也供 `ZipWriter` 做「压完再解开比对」的自校验。
+    static func inflate(_ src: [UInt8], _ size: Int) -> [UInt8]? {
         guard !src.isEmpty else { return [] }
         // size 来自文件中央目录，属不可信输入：以压缩体积为基准收口，
         // 声明值只在不超过压缩比上限时才被采信。意外损坏的文件仍走正常路径，

@@ -23,6 +23,8 @@ struct RootView: View {
         .onAppear { store.applyAppearance() }
         .onChange(of: scenePhase) { p in
             if p == .active { store.applyAppearance() }
+            // 退到后台就清掉导出的临时 xlsx（里面是全量客户名单）
+            if p == .background { store.cleanupExports() }
         }
         // 「文件」App 里长按 Excel → 共享 → 债重查询，直接走这里导入
         .onOpenURL { url in
@@ -129,7 +131,9 @@ struct RecordListView: View {
             .navigationDestination(for: Record.self) { RecordDetailView(record: $0) }
             .sheet(isPresented: $showFilters) { FilterSheet() }
             .sheet(isPresented: $showShare) {
-                if let u = shareURL { ShareSheet(items: [u]) }
+                if let u = shareURL {
+                    ShareSheet(items: [u], onComplete: { store.cleanupExports() })
+                }
             }
             .alert("导出失败", isPresented: Binding(
                 get: { exportError != nil },
@@ -395,9 +399,14 @@ struct RecordDetailView: View {
                     .background(alignment: .bottom) {
                         // UIKit 探针：紧贴绿卡底边，KVO 监听滚动。dist<0 即整卡划出。
                         ScrollProbe(onChange: { d in
-                            DispatchQueue.main.async {
-                                let hidden = d < 0
-                                if hidden != heroHidden { heroHidden = hidden }
+                            let hidden = d < 0
+                            // 只在跨过阈值时动一次 State：KVO 每帧都回调，
+                            // 原来每帧都往主线程投一次 async 是白费
+                            if hidden == heroHidden { return }
+                            if Thread.isMainThread {
+                                heroHidden = hidden
+                            } else {
+                                DispatchQueue.main.async { heroHidden = hidden }
                             }
                         })
                             .frame(height: 1)
@@ -472,7 +481,9 @@ struct RecordDetailView: View {
             }
         }
         .sheet(isPresented: $showShare) {
-            if let u = shareURL { ShareSheet(items: [u]) }
+            if let u = shareURL {
+                ShareSheet(items: [u], onComplete: { store.cleanupExports() })
+            }
         }
     }
 }
@@ -558,8 +569,17 @@ struct DataView: View {
                         Label("清空数据", systemImage: "trash")
                     }
                     .disabled(store.dataset.records.isEmpty)
+
+                    Button { store.rollback() } label: {
+                        Label("回滚到上次导入", systemImage: "arrow.uturn.backward")
+                    }
+                    .disabled(!store.canRollback)
                 } header: {
-                    Text("导出 / 清空")
+                    Text("导出 / 回滚")
+                } footer: {
+                    Text(store.canRollback
+                         ? "每次导入都会把上一版留档，「回滚」可与当前版本对调。"
+                         : "导入成功后这里会多出「回滚到上次导入」，选错文件时能一键恢复。")
                 }
 
                 Section {
@@ -594,7 +614,9 @@ struct DataView: View {
                 }
             }
             .sheet(isPresented: $showShare) {
-                if let u = shareURL { ShareSheet(items: [u]) }
+                if let u = shareURL {
+                    ShareSheet(items: [u], onComplete: { store.cleanupExports() })
+                }
             }
             .sheet(isPresented: $showLog) {
                 LogSheet(lines: store.importLog)
@@ -612,13 +634,24 @@ struct DataView: View {
                 notify(m)
                 store.importMessage = nil
             }
-            .alert("导入", isPresented: Binding(
-                get: { alertMsg != nil },
+            // 普通提示与「条数骤降确认」共用同一个 alert：
+            // 同一层级挂两个 .alert 会互相顶掉，只能合成一个。
+            .alert(alertTitle, isPresented: Binding(
+                get: { alertMsg != nil || store.pendingReplace != nil },
                 set: { if !$0 { alertMsg = nil } }
             )) {
-                Button("好", role: .cancel) { alertMsg = nil }
+                if store.pendingReplace != nil {
+                    Button("取消", role: .cancel) { store.cancelReplace() }
+                    Button("仍然替换", role: .destructive) { store.confirmReplace() }
+                } else {
+                    Button("好", role: .cancel) { alertMsg = nil }
+                }
             } message: {
-                Text(alertMsg ?? "")
+                if let p = store.pendingReplace {
+                    Text("新文件只解析出 \(p.newCount) 条，原有 \(p.oldCount) 条，不到一半。\n如果是选错了文件或工作表，请点「取消」。")
+                } else {
+                    Text(alertMsg ?? "")
+                }
             }
             .confirmationDialog("清空数据？", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("清空", role: .destructive) { store.resetToEmpty() }
@@ -674,6 +707,10 @@ struct DataView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { alertMsg = msg }
     }
 
+    private var alertTitle: String {
+        store.pendingReplace == nil ? "导入" : "确认替换数据？"
+    }
+
     private var heroDivider: some View {
         Rectangle().fill(Theme.line).frame(width: 1, height: 30)
     }
@@ -685,16 +722,6 @@ struct DataView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-    }
-
-    /// 兜底通道：把 .xlsx 放进「文件」App → 我的 iPhone → 债重查询，直接扫这个目录。
-    private func importFromDocumentsFolder() {
-        guard let url = store.documentsXLSX().first else {
-            store.noteImport("· Documents 里没有 .xlsx")
-            notify("App 文件夹里没有 .xlsx。\n把 Excel 放进「文件」App → 我的 iPhone → 债重查询，再点这里。")
-            return
-        }
-        store.importFile(at: url)
     }
 }
 
@@ -810,9 +837,9 @@ struct RegionStatsView: View {
                     if let top = stats.first {
                         Section("最大区域 · 点按查看") {
                             Button {
+                                // 先清干净再设区域：留着上次的搜索词会跳过去一片空白
+                                store.clearFilters()
                                 store.regionFilter = [top.region]
-                                store.statusFilter = []
-                                store.onlyAnomaly = false
                                 store.tab = 0
                             } label: {
                                 HStack(spacing: 9) {
@@ -845,8 +872,15 @@ struct RegionStatsView: View {
 
 struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
+    /// 分享结束（含取消）后回调：用来清掉 tmp 里的导出文件
+    var onComplete: (() -> Void)? = nil
+
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        vc.completionWithItemsHandler = { _, _, _, _ in
+            DispatchQueue.main.async { onComplete?() }
+        }
+        return vc
     }
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }

@@ -25,6 +25,20 @@ enum ImportParser {
 
     private static let bad = ["#N/A", "#VALUE!", "#REF!", "#DIV/0!", "#NAME?", "None", "null"]
 
+    /// 源表列名与模板简称差得较远的几处，显式列出来。
+    /// 光靠归一化/包含匹配救不了：「关于人行征信的说明函」里「征信」和「说明函」中间夹了个「的」，
+    /// 模板的「征信说明函」既不是它的子串、它也不是模板的子串，只能落到位置兜底。
+    /// 键是归一化后的模板名。
+    private static let headerAliases: [String: [String]] = [
+        "征信说明函": ["关于人行征信的说明函", "人行征信说明函", "征信的说明函"],
+        "费用明细表": ["本次贷款费用明细表", "贷款费用明细表"],
+        "责任须知": ["贷款用途与还款方式责任须知", "贷款人对贷款用途与还款方式及责任须知"],
+    ]
+
+    /// 空白字符：含中文输入法常打出的全角空格 U+3000（`.whitespaces` 不含它）
+    private static let padChars = CharacterSet.whitespacesAndNewlines
+        .union(CharacterSet(charactersIn: "\u{3000}"))
+
     static func parse(data: Data) throws -> Result {
         let sheet = try XLSX.read(data: data, sheet: nil)
         let rows = sheet.rows
@@ -48,14 +62,40 @@ enum ImportParser {
             }
         }
         if headerRow < 0 || bestHits < 3 { headerRow = 0 }
-        let headers = rows[headerRow].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let headers = rows[headerRow].map { $0.trimmingCharacters(in: padChars) }
         let dataRows = rows.dropFirst(headerRow + 1)
 
         var warnings: [String] = []
 
-        // 列位映射：先按列名精确认领，剩下的按原顺序回填。
+        // 列位映射：先按列名认领（归一化后精确 + 包含两轮），剩下的按原顺序回填。
         // 表里插入新列（例如「合同编号」）时不会让后面的列整体错位。
         let map = resolveColumns(headers)
+
+        // 缺列要明说：某几列在表里根本不存在时，对应字段会整列变空，
+        // 只靠「条数没变」是发现不了的。
+        let missingCols = (0..<expectedHeaders.count).filter { map[$0] < 0 }
+        if !missingCols.isEmpty {
+            let names = missingCols.prefix(6).map { expectedHeaders[$0] }.joined(separator: "、")
+            let more = missingCols.count > 6 ? " 等 \(missingCols.count) 列" : ""
+            warnings.append("表中缺少「\(names)」\(more)，这些字段将为空")
+        }
+
+        // 位置兜底是最后一招：如果某个期望列被「按位置」塞进了一列表头文字毫不相干的列，
+        // 必须点名说出来，否则「合同编号」里会静默出现「备注」的内容。
+        var suspects: [String] = []
+        for i in 0..<map.count {
+            let j = map[i]
+            guard j >= 0, j < headers.count else { continue }
+            if !accepts(headers[j], expectedHeaders[i]) {
+                suspects.append("「\(expectedHeaders[i])」←「\(headers[j])」")
+            }
+        }
+        if !suspects.isEmpty {
+            let head = suspects.prefix(4).joined(separator: "、")
+            let more = suspects.count > 4 ? " 等 \(suspects.count) 处" : ""
+            warnings.append("以下几列是按位置对上的、表头对不上，请核对：\(head)\(more)")
+        }
+
         // 列是按位置映射的：表头与实际列位对不上必须说出来，否则数据静默装进错误字段。
         if bestHits < 3 {
             warnings.append("未找到表头行，已按第 1 行解析，列顺序可能错位")
@@ -102,7 +142,7 @@ enum ImportParser {
             if r[0].isEmpty {
                 seq += 1
                 r[0] = String(seq)
-            } else if let v = Int(r[0]) {
+            } else if let v = intValue(r[0]) {
                 seq = v
             }
 
@@ -119,7 +159,7 @@ enum ImportParser {
 
         if records.isEmpty { warnings.append("未解析出任何记录，请确认表格结构") }
         if skipped > 0 { warnings.append("跳过 \(skipped) 行无效数据") }
-        let found = Set(headers)
+        let found = Set(headers.map(norm))
         if !found.contains("姓名") { warnings.append("未找到「姓名」列，可能选错了工作表") }
 
         return Result(records: records, headers: headers, sheetName: sheet.name,
@@ -127,26 +167,87 @@ enum ImportParser {
     }
 
     private static func clean(_ v: String) -> String {
-        let s = v.trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = v.trimmingCharacters(in: padChars)
         if bad.contains(s) { return "" }
         return s.replacingOccurrences(of: "\n", with: " ")
     }
 
-    /// 日期列：Excel 序列号 -> yyyy-MM-dd，已是文本的原样返回
-    /// 表头被识别为「时间/日期」列才做序列号转换；表头缺失时保留旧行为。
-    /// 列位解析：先按列名精确认领，剩下的按原顺序回填。
+    /// 表头归一化：全半角括号/引号/斜杠统一 + 去掉「（3份）」这类份数后缀 + 去空白 + 小写。
+    ///
+    /// 源表用的是全称（`借据（3份）`、`关于人行征信的说明函`），模板用的是简称（`借据`、`征信说明函`）。
+    /// 不归一化的话 39 列里只有十几个能精确命中，其余全靠位置位移兜底——一插列就静默错位。
+    private static func norm(_ s: String) -> String {
+        var t = s.trimmingCharacters(in: padChars)
+        for (a, b) in [("（", "("), ("）", ")"), ("“", "\""), ("”", "\""),
+                       ("＂", "\""), ("／", "/"), ("　", " ")] {
+            t = t.replacingOccurrences(of: a, with: b)
+        }
+        t = t.replacingOccurrences(of: #"\(\s*[0-9０-９一二三四五六七八九十]+\s*份\s*\)"#,
+                                   with: "", options: .regularExpression)
+        return t.trimmingCharacters(in: padChars).lowercased()
+    }
+
+    /// 列位解析：归一化后精确认领 → 包含认领 → 剩余按位置回填。
     /// 返回每个期望列在源行中的下标（-1 = 该列在表中不存在）。
     private static func resolveColumns(_ headers: [String]) -> [Int] {
-        let low = headers.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-        var map = [Int](repeating: -1, count: expectedHeaders.count)
+        let low = headers.map(norm)
+        let want = expectedHeaders.map(norm)
+        var map = [Int](repeating: -1, count: want.count)
         var claimed = [Bool](repeating: false, count: low.count)
-        for i in 0..<expectedHeaders.count {
-            let key = expectedHeaders[i].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if let j = low.firstIndex(of: key) {
-                map[i] = j
-                claimed[j] = true
+
+        // 1) 精确认领
+        for i in 0..<want.count {
+            guard let j = low.firstIndex(of: want[i]) else { continue }
+            map[i] = j
+            claimed[j] = true
+        }
+
+        // 2) 别名认领：模板简称与源表列名差得较远、归一化和包含都救不了的那几列
+        for i in 0..<want.count where map[i] < 0 {
+            guard let aliases = headerAliases[want[i]] else { continue }
+            let keys = aliases.map(norm)
+            var hit = -1
+            for k in keys {
+                if let j = low.firstIndex(of: k), !claimed[j] {
+                    hit = j
+                    break
+                }
+            }
+            if hit < 0 {
+                // 退一步：源表可能在别名前后又加了字
+                for k in keys {
+                    if let j = (0..<low.count).first(where: { !claimed[$0] && low[$0].contains(k) }) {
+                        hit = j
+                        break
+                    }
+                }
+            }
+            if hit >= 0 {
+                map[i] = hit
+                claimed[hit] = true
             }
         }
+
+        // 3) 包含认领：源表常带前缀/后缀（`关于人行征信的说明函` ↔ `征信说明函`）。
+        //    只在尚未占用的列里挑，且挑最短的那个，避免「承诺书」抢走「承诺书（海印）」。
+        for i in 0..<want.count where map[i] < 0 {
+            let key = want[i]
+            guard key.count >= 2 else { continue }
+            var pick = -1
+            var pickLen = Int.max
+            for j in 0..<low.count where !claimed[j] && low[j].contains(key) {
+                if low[j].count < pickLen {
+                    pickLen = low[j].count
+                    pick = j
+                }
+            }
+            if pick >= 0 {
+                map[i] = pick
+                claimed[pick] = true
+            }
+        }
+
+        // 4) 剩下的按位置回填
         var free: [Int] = []
         for j in 0..<low.count where !claimed[j] { free.append(j) }
         var need: [Int] = []
@@ -180,14 +281,35 @@ enum ImportParser {
         return map
     }
 
+    /// 这个表头能不能被认为就是某个期望列（用来识别「位置兜底兜错了」）。
+    /// 空表头视为可以——没写名字的列按位置对上还算合理。
+    private static func accepts(_ header: String, _ expected: String) -> Bool {
+        let h = norm(header)
+        if h.isEmpty { return true }
+        let names = [expected] + (headerAliases[norm(expected)] ?? [])
+        return names.contains { n in
+            let k = norm(n)
+            return !k.isEmpty && (h == k || h.contains(k))
+        }
+    }
+
+    /// 日期列：表头缺失 / 该列不存在（i < 0）时一律按「可能是日期」处理。
+    /// i 为 -1 表示该列在表中不存在，必须在这里挡住，否则 headers[-1] 直接越界崩溃。
     private static func isDateColumn(_ headers: [String], _ i: Int) -> Bool {
-        guard i < headers.count else { return true }
+        guard i >= 0, i < headers.count else { return true }
         let h = headers[i]
         return h.isEmpty || h.contains("时间") || h.contains("日期")
     }
 
+    /// 序号/整数列：`"12"`、`"12.0"`、`"12 "` 都要能认
+    private static func intValue(_ v: String) -> Int? {
+        if let i = Int(v) { return i }
+        if let d = Double(v), d.isFinite, d > -1e12, d < 1e12 { return Int(d) }
+        return nil
+    }
+
     private static func asDate(_ v: String) -> String {
-        let s = v.trimmingCharacters(in: .whitespaces)
+        let s = v.trimmingCharacters(in: padChars)
         if s.isEmpty { return "" }
         if let d = Double(s), d > 20000, d < 60000 {
             return XLSX.dateString(serial: d) ?? s
@@ -200,7 +322,7 @@ enum ImportParser {
 
     /// 布尔列（是否含有"/"、缺件标记）
     private static func asBool(_ v: String) -> String {
-        switch v.trimmingCharacters(in: .whitespaces).lowercased() {
+        switch v.trimmingCharacters(in: padChars).lowercased() {
         case "1", "true", "是", "yes": return "是"
         default: return ""
         }

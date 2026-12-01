@@ -85,8 +85,18 @@ enum DocCatalog {
 
     static func isFiled(_ v: String) -> Bool { !v.isEmpty && v != "/" }
 
+    /// 异常标记词表。
+    /// 原来用 `v.contains("错")` 一个单字兜底，命中面太宽：
+    /// 「错峰」「无差错」「交错」都会被标成材料异常，直接把用户引到不存在的缺件上。
+    /// 这里收成明确词：漏笔/未签/签错/日期错 各成一类，保留「漏」单字
+    /// 是因为表里确实有「漏身份证」这类写法。
+    private static let anomalyWords = [
+        "漏签", "漏盖", "漏填", "漏", "未按手印", "未按", "未签字", "未签",
+        "签错", "错签", "日期错", "金额错", "错填",
+    ]
+
     static func isAnomaly(_ v: String) -> Bool {
-        v.contains("漏") || v.contains("未按") || v.contains("错") || v.contains("未签")
+        anomalyWords.contains { v.contains($0) }
     }
 }
 
@@ -149,6 +159,17 @@ struct Dataset {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
         return dir.appendingPathComponent("records.json")
+    }
+
+    /// 上一版（回滚用）与导入中转文件，与主文件同目录。
+    /// 导入改成一笔事务：先写 tmp → 校验 → 旧文件留档成 prev → 换上新文件。
+    /// 这样「选错文件 / 选错工作表 / 筛选后只导出几行」都不会把全量名单直接冲掉。
+    static var prevURL: URL {
+        userURL.deletingLastPathComponent().appendingPathComponent("records.prev.json")
+    }
+
+    static var tmpURL: URL {
+        userURL.deletingLastPathComponent().appendingPathComponent("records.tmp.json")
     }
 
     static func loadJSON(_ url: URL) -> Dataset? {

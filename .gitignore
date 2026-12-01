@@ -1,5 +1,16 @@
 build/
+build.log
 *.ipa
 Payload/
 DerivedData/
 .DS_Store
+
+# XcodeGen 产物：由 project.yml 生成，不进库
+Zhaizhong.xcodeproj/
+
+# 源表与导出物含全员客户信息（姓名 / 合同编号），绝不能进库
+*.xlsx
+*.xls
+records.json
+records.prev.json
+records.tmp.json
