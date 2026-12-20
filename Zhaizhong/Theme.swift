@@ -4,11 +4,34 @@ import UIKit
 // MARK: - 配色（第二版：深底 + 墨绿）
 
 enum Theme {
+    /// 全局液态玻璃开关：Store 置位（默认关，数据页可开）
+    static var glass = false
+
     /// 深色模式下提亮，保证在深底上可读（WCAG AA 4.5:1）
     static let accent = dyn(light: (0.055, 0.624, 0.431), dark: (0.20, 0.83, 0.60))   // #0e9f6e
     static let accentSoft = dyn(light: (0.086, 0.71, 0.514), dark: (0.30, 0.88, 0.68)) // #15b583
-    static let panel = Color(uiColor: .systemGroupedBackground)
-    static let card = Color(uiColor: .secondarySystemGroupedBackground)
+    // 实色底（玻璃关 / 对比兜底）
+    static let panelSolid = Color(uiColor: .systemGroupedBackground)
+    static let cardSolid = Color(uiColor: .secondarySystemGroupedBackground)
+    // 玻璃底：半透明主题色，alpha 兜住正文对比度（浅白 / 深近黑）——「防瞎眼底色」
+    static let glassBase = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.10, green: 0.12, blue: 0.15, alpha: 0.62)
+        : UIColor(red: 1, green: 1, blue: 1, alpha: 0.62) })
+    // 玻璃面板：背后有可折射的柔和渐变
+    static let glassPanel = LinearGradient(
+        colors: [dyn(light: (0.85, 0.95, 0.90), dark: (0.05, 0.08, 0.08)),
+                 dyn(light: (0.99, 0.99, 0.99), dark: (0.02, 0.04, 0.05))],
+        startPoint: .top, endPoint: .bottom)
+    // 折射高光（顶部进光）+ 玻璃描边 + 阴影
+    static let glassSpec = LinearGradient(colors: [Color.white.opacity(0.55), .clear],
+                                          startPoint: .topLeading, endPoint: .bottom)
+    static let glassRim = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor.white.withAlphaComponent(0.16)
+        : UIColor.white.withAlphaComponent(0.9) })
+    static let glassShadow = Color(red: 0.05, green: 0.12, blue: 0.12).opacity(0.22)
+    // 卡片 / 面板底色：玻璃开 → 半透明 + 折射，关 → 实色（无需改调用点）
+    static var card: Color { glass ? glassBase : cardSolid }
+    static var panel: AnyShapeStyle { glass ? AnyShapeStyle(glassPanel) : AnyShapeStyle(panelSolid) }
     static let line = Color(uiColor: .separator).opacity(0.4)
     /// 深色模式下改用浅色，否则落在深灰卡片上看不清
     static let ink = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
@@ -47,8 +70,47 @@ extension View {
     func card(padding: CGFloat = 12) -> some View {
         self
             .padding(padding)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+            .glassSurface(radius: 12)
+    }
+}
+
+// MARK: - 液态玻璃表面
+
+/// 液态玻璃表面：折射 material + 半透明主题底（防瞎眼底色）+ 顶部进光 + 描边 + 阴影；
+/// 玻璃关 → 退回实色卡片（带细线描边）。
+struct GlassSurface: ViewModifier {
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        if Theme.glass {
+            content
+                .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.glassBase))
+                .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.ultraThinMaterial))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.glassSpec).allowsHitTesting(false))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.glassRim, lineWidth: 1))
+                .compositingGroup()
+                .shadow(color: Theme.glassShadow, radius: 8, y: 4)
+        } else {
+            content
+                .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.cardSolid))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+        }
+    }
+}
+extension View {
+    /// 玻璃表面（玻璃关 → 实色卡片）
+    func glassSurface(radius: CGFloat = 12) -> some View { modifier(GlassSurface(radius: radius)) }
+    /// 只在玻璃开时叠加折射高光 / 描边 / 阴影（玻璃关时是 identity，可放心到处贴）
+    @ViewBuilder
+    func glassTrim(radius: CGFloat = 12) -> some View {
+        if Theme.glass {
+            self
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.glassSpec).allowsHitTesting(false))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.glassRim, lineWidth: 1))
+                .compositingGroup()
+                .shadow(color: Theme.glassShadow, radius: 8, y: 4)
+        } else {
+            self
+        }
     }
 }
 
@@ -116,8 +178,7 @@ struct StatStrip: View {
             divider
             cell("材料异常", "\(store.anomalyCount)", Theme.amber)
         }
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+        .glassSurface(radius: 12)
     }
 
     private var divider: some View { Rectangle().fill(Theme.line).frame(width: 1, height: 30) }
@@ -178,7 +239,7 @@ struct FeedRow: View {
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .glassSurface(radius: 16)
     }
 }
 
@@ -338,7 +399,26 @@ struct RecordHeaderCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(heroBackground)
+    }
+
+    /// 玻璃开：材质折射垫在墨绿渐变下；关：实色渐变（原样）
+    @ViewBuilder
+    private var heroBackground: some View {
+        if Theme.glass {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(LinearGradient(colors: [Theme.accent.opacity(0.92), Theme.accentSoft.opacity(0.86)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .allowsHitTesting(false)
+                )
+                .glassTrim(radius: 12)
+        } else {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Theme.accentGradient)
+        }
     }
 }
 

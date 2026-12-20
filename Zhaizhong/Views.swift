@@ -158,8 +158,7 @@ struct RecordListView: View {
             }
         }
         .padding(.horizontal, 11).padding(.vertical, 9)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+        .glassSurface(radius: 12)
         .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
@@ -568,8 +567,12 @@ struct DataView: View {
                         Text("浅色").tag(1)
                         Text("深色").tag(2)
                     }
+                    Toggle("玻璃质感", isOn: $store.glass)
+                        .tint(Theme.accent)
                 } header: {
                     Text("外观")
+                } footer: {
+                    Text("开启后卡片/面板走液态玻璃：半透明 + 折射 + 顶部进光，文字对比度由安全底色兜住。")
                 }
 
                 Section {
@@ -639,6 +642,7 @@ struct DataView: View {
             }
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+            .glassTrim(radius: 12)
             if !store.isCustomData {
                 HStack(spacing: 6) {
                     Image(systemName: "info.circle").font(.caption2)

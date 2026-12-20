@@ -3,3 +3,8 @@ build/
 Payload/
 DerivedData/
 .DS_Store
+
+# 本地构建/下载产物
+out/
+*.ipa
+build/

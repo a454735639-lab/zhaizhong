@@ -39,6 +39,10 @@ final class Store: ObservableObject {
             applyAppearance()
         }
     }
+    /// 液态玻璃质感：开 → 卡片/面板半透明 + 折射 + 安全底色；关 → 实色卡片
+    @Published var glass = true {
+        didSet { Theme.glass = glass; defaults.set(glass, forKey: "ui.glass") }
+    }
 
     @Published private(set) var dataset: Dataset = .empty
     @Published private(set) var isCustomData = false
@@ -62,6 +66,8 @@ final class Store: ObservableObject {
         onlyAnomaly = defaults.bool(forKey: "ui.anomaly")
         tab = defaults.integer(forKey: "ui.tab")
         appearance = defaults.integer(forKey: "ui.appearance")
+        glass = defaults.object(forKey: "ui.glass") as? Bool ?? true
+        Theme.glass = glass
         ready = true
         recompute()
         // 属性观察器在 init 内不触发，这里补一次
