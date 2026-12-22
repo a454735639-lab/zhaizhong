@@ -7,7 +7,12 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    # macos-15 / macos-14 都是 arm64 hosted runner，GitHub 容量紧张时会出现
+    # "The job was not acquired by Runner of type hosted even after multiple attempts"
+    # （build 33→34 那次就是这么挂的，等了 15 分钟直接判失败）。
+    # 产物是未签名 IPA，宿主是 Intel 还是 arm64 不影响产出的 arm64 二进制，
+    # 所以固定走 Intel runner 避开这个队列。
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
