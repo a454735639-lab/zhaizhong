@@ -15,19 +15,25 @@ final class Store: ObservableObject {
     /// 上次退出时的设置（搜索词 / 筛选 / 标签页）持久化在 UserDefaults，重进恢复。
     private let defaults = UserDefaults.standard
 
-    /// 输入防抖：连打时只在停顿后重算，避免每个字符都全表扫
-    private var queryTask: Task<Void, Never>?
-    @Published var query = "" {
+    /// 搜索词。
+    ///
+    /// 故意**不是** `@Published`：输入框自己持有文本（`SearchBar.text`），
+    /// 停顿 120ms 后才写回这里。
+    ///
+    /// 之前是 `@Published` 且直接绑给 TextField，于是每敲一个字都会 `objectWillChange`
+    /// → 整个 body 重算：List 重 diff 全表、FilterChips 的「全部」高亮翻转、
+    /// 工具栏图标换形、列表头文案改口、清空按钮凭空插入 HStack。
+    /// 中文输入法在组合期（marked text）被这次结构重建打断，拼音和候选就没了
+    /// —— 也就是用户说的「经常打不出字」。
+    var query = "" {
         didSet {
             defaults.set(query, forKey: "ui.query")
-            queryTask?.cancel()
-            queryTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 120_000_000)
-                guard !Task.isCancelled else { return }
-                dirty()
-            }
+            dirty()
         }
     }
+    /// 外部把搜索词清掉时（清除筛选 / 清空数据）通知界面同步输入框。
+    /// 因为 query 不再是 @Published，界面收不到它变化的通知，所以单独发一个信号。
+    @Published private(set) var queryEpoch = 0
     @Published var regionFilter: Set<String> = [] { didSet { defaults.set(Array(regionFilter), forKey: "ui.region"); dirty() } }
     @Published var statusFilter: Set<String> = [] { didSet { defaults.set(Array(statusFilter), forKey: "ui.status"); dirty() } }
     @Published var onlyAnomaly = false { didSet { defaults.set(onlyAnomaly, forKey: "ui.anomaly"); dirty() } }
@@ -177,6 +183,7 @@ final class Store: ObservableObject {
         regionFilter = []
         statusFilter = []
         onlyAnomaly = false
+        queryEpoch &+= 1
     }
 
     // MARK: - 导入 / 导出

@@ -37,6 +37,60 @@ struct RootView: View {
 
 // MARK: - 列表
 
+/// 搜索栏。
+///
+/// 文本状态必须关在这里、而不是放在 `RecordListView` 里：
+/// `@State` 一变，拥有它的那个 View 的 `body` 就会重算。放在父视图里，
+/// 敲一个字仍要把整个 `List`（全表约 2000 行）重 diff 一遍；放这里，
+/// 打字只重算这一个 HStack，列表完全不动。
+///
+/// 再配合两点，中文输入法才不会在组合期被拆掉：
+/// 1. 清空按钮常驻、只改透明度 —— HStack 的子视图结构恒定，`TextField` 不被重建；
+/// 2. 停顿 120ms 才写回 `store.query`，打字期间不触发任何 `@Published`。
+struct SearchBar: View {
+    @EnvironmentObject var store: Store
+    @State private var text = ""
+    @State private var didLoad = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.accent)
+            TextField("搜索姓名或档案编号", text: $text)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+            Button {
+                text = ""
+            } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.sub)
+            }
+            .buttonStyle(.plain)
+            .opacity(text.isEmpty ? 0 : 1)
+            .disabled(text.isEmpty)
+            .accessibilityHidden(text.isEmpty)
+        }
+        .padding(.horizontal, 11).padding(.vertical, 9)
+        .glassSurface(radius: 12)
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .onAppear {
+            if !didLoad {
+                text = store.query          // 恢复上次的搜索词
+                didLoad = true
+            }
+        }
+        // .task(id:) 在 text 变化时会自动取消上一个任务，所以这本身就是防抖
+        .task(id: text) {
+            guard didLoad, text != store.query else { return }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled else { return }
+            store.query = text
+        }
+        .onChange(of: store.queryEpoch) { _ in
+            text = ""                       // 外部清除筛选时同步输入框
+        }
+    }
+}
+
 struct RecordListView: View {
     @EnvironmentObject var store: Store
     @State private var path: [Record] = []
@@ -144,22 +198,7 @@ struct RecordListView: View {
 
     /// 命令栏：搜索（固定顶栏）
     private var commandBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Theme.accent)
-            TextField("搜索姓名或档案编号", text: $store.query)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .submitLabel(.search)
-            if !store.query.isEmpty {
-                Button { store.query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.sub)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 11).padding(.vertical, 9)
-        .glassSurface(radius: 12)
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        SearchBar()
     }
 
     private func exportCurrent() {
