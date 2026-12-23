@@ -98,7 +98,7 @@ final class Store: ObservableObject {
         Dataset.migrateLegacyIfNeeded()
         isCustomData = FileManager.default.fileExists(atPath: Dataset.userURL.path)
         dataset = Dataset.loadEffective()
-        // apply() 不会写入空数据集，所以「文件在、记录为空」只可能是文件损坏
+        // 导入路径不会写入空数据集，所以「文件在、记录为空」只可能是文件损坏
         if isCustomData, dataset.records.isEmpty {
             noteImport("⚠︎ records.json 存在但解析不出记录（可能已损坏），当前按空数据处理")
         }
@@ -188,17 +188,47 @@ final class Store: ObservableObject {
 
     // MARK: - 导入 / 导出
 
-    /// 落地解析结果并刷新（解析在后台线程做完再调这里）
-    func apply(_ r: ImportParser.Result, sourceName: String) throws {
-        guard !r.records.isEmpty else { throw ImportError.empty }
+    /// 把解析结果落盘（后台）→ 回主线程铺开内存状态。
+    ///
+    /// 原来是在主线程直接 `save` + `reload()`：`save` 要把 2000 条 × 39 字段
+    /// 序列化成 1–3MB JSON 再原子写；`reload()` 又把刚写下的文件从磁盘读回来、
+    /// 重新 JSON 解析一遍。数据本来就在内存里，那一读纯属白费几百毫秒。
+    /// 现在保存挪到后台，落盘成功后直接 `adopt` 内存中的 Dataset。
+    private func persist(_ r: ImportParser.Result, sourceName: String) {
+        guard !r.records.isEmpty else {
+            noteImport("✗ 表格中没有解析出有效记录")
+            importMessage = "表格中没有解析出有效记录，请确认选择的是「已登记名单（总表）」"
+            return
+        }
         let ds = Dataset(
             headers: r.headers,
             records: r.records,
             generatedAt: Self.stamp(),
             source: sourceName
         )
-        try ds.save(to: Dataset.userURL)
-        reload()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let outcome = Result { try ds.save(to: Dataset.userURL) }
+            DispatchQueue.main.async {
+                switch outcome {
+                case .failure(let e):
+                    self.noteImport("✗ 保存失败：\(e.localizedDescription)")
+                    self.importMessage = "保存失败：" + e.localizedDescription
+                case .success:
+                    self.adopt(ds)
+                    var m = "✓ 导入成功 \(r.records.count) 条（工作表：\(r.sheetName)）"
+                    if !r.warnings.isEmpty { m += " ⚠︎ " + r.warnings.joined(separator: "；") }
+                    self.noteImport(m)
+                }
+            }
+        }
+    }
+
+    /// 把内存里的数据集铺到所有派生状态（纯内存操作，不碰磁盘）。
+    private func adopt(_ ds: Dataset) {
+        dataset = ds
+        isCustomData = true
+        rebuildRegionStats()
+        if ready { recompute() }
     }
 
     func exportURL(records: [Record]) throws -> URL {
@@ -280,15 +310,7 @@ final class Store: ObservableObject {
                     self.noteImport("✗ 解析失败：\(e.localizedDescription)")
                     self.importMessage = "解析失败：" + e.localizedDescription
                 case .success(let r):
-                    do {
-                        try self.apply(r, sourceName: name)
-                        var m = "✓ 导入成功 \(r.records.count) 条（工作表：\(r.sheetName)）"
-                        if !r.warnings.isEmpty { m += " ⚠︎ " + r.warnings.joined(separator: "；") }
-                        self.noteImport(m)
-                    } catch {
-                        self.noteImport("✗ 保存失败：\(error.localizedDescription)")
-                        self.importMessage = "保存失败：" + error.localizedDescription
-                    }
+                    self.persist(r, sourceName: name)
                 }
             }
         }
@@ -304,41 +326,58 @@ final class Store: ObservableObject {
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
-    /// 逐项自检，写进 importLog
+    /// 逐项自检，写进 importLog。
+    ///
+    /// 只看真正落地数据的 `records.json`。原来的实现扫 Documents 目录，但那里永远是空的
+    /// （Info.plist 里 `UIFileSharingEnabled = False`，且 v2.3.0 起名单已搬到
+    /// Application Support + completeFileProtection），所以必然输出
+    /// 「Documents 里没有 .xlsx，跳过解析自检」—— 一次真解析都跑不到，
+    /// 而这是 App 里唯一的排障工具。
     func runSelfTest() {
         importLog = []
         noteImport("— 诊断 " + Self.stamp() + " —")
+
+        let url = Dataset.userURL
+        noteImport("数据目录：\(url.deletingLastPathComponent().path)")
+
         let fm = FileManager.default
-
-        if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
-            let files = (try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-            noteImport("Documents：\(docs.path)")
-            noteImport("· 目录内 \(files.count) 个文件")
-            for f in files.prefix(20) {
-                let sz = (try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
-                noteImport("  · \(f.lastPathComponent) \(sz)B")
-            }
-        } else {
-            noteImport("✗ 取不到 Documents 目录")
-        }
-
-        noteImport("· 无内置数据（正常，数据靠导入）")
-
-        guard let p = documentsXLSX().first else {
-            noteImport("· Documents 里没有 .xlsx，跳过解析自检")
+        guard fm.fileExists(atPath: url.path) else {
+            noteImport("· 还没有导入过数据（records.json 不存在）")
+            noteImport("· 到「数据」页导入 Excel，或把表格共享给本 App")
             return
         }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
+        noteImport("✓ 文件存在：\(url.lastPathComponent)，\(size) 字节")
+
         do {
-            let d = try Data(contentsOf: p)
-            noteImport("✓ 读取 \(p.lastPathComponent) \(d.count) 字节")
-            let names = try XLSX.sheetNames(data: d)
-            noteImport("· 工作表 \(names.count) 个：" + names.prefix(5).joined(separator: " / "))
-            let r = try ImportParser.parse(data: d)
-            noteImport("✓ 解析 \(r.sheetName)：\(r.records.count) 条"
-                       + (r.warnings.isEmpty ? "" : " ⚠︎ " + r.warnings.joined(separator: "；")))
+            let d = try Data(contentsOf: url)
+            noteImport("✓ 读取成功 \(d.count) 字节")
         } catch {
-            noteImport("✗ 解析自检失败：\(error.localizedDescription)")
+            noteImport("✗ 读取失败：\(error.localizedDescription)")
+            return
         }
+
+        guard let ds = Dataset.loadJSON(url) else {
+            noteImport("✗ 解析失败：不是合法 JSON，或缺少 rows 数组")
+            noteImport("· 处理：到「数据」页重新导入原 Excel（原文件不受影响）")
+            return
+        }
+        noteImport("✓ 解析出 \(ds.records.count) 条记录")
+        noteImport("· 来源 \(ds.source.isEmpty ? "（未知）" : ds.source)，更新于 \(ds.generatedAt.isEmpty ? "（未知）" : ds.generatedAt)")
+
+        // 列位是否和模板对得上 —— 错位会让字段静默装错，是历史高频问题
+        let h = ImportParser.headerDiagnosis(ds.headers)
+        let total = ImportParser.expectedHeaders.count
+        noteImport("· 表头 \(ds.headers.count) 列，模板列匹配 \(h.matched)/\(total)")
+        if !h.missing.isEmpty {
+            let head = h.missing.prefix(6).joined(separator: "、")
+            noteImport("  · 缺：" + head + (h.missing.count > 6 ? " 等 \(h.missing.count) 个" : ""))
+        }
+        let noRegion = ds.records.filter { $0.region.isEmpty }.count
+        if noRegion > 0 {
+            noteImport("⚠︎ \(noRegion) 条没有区域（区域统计里归入「(未填)」）")
+        }
+        noteImport("· 派生状态：在库 \(inStockCount) / 已结清 \(closedCount) / 材料异常 \(anomalyCount) / 当前列表 \(results.count)")
     }
 
     static func stamp() -> String {

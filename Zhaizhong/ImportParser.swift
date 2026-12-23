@@ -189,6 +189,21 @@ enum ImportParser {
         return h.isEmpty || h.contains("时间") || h.contains("日期")
     }
 
+    /// 诊断用：表头与模板列的匹配情况。不改变任何解析行为。
+    static func headerDiagnosis(_ headers: [String]) -> (matched: Int, missing: [String]) {
+        let low = Set(headers.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        var matched = 0
+        var missing: [String] = []
+        for h in expectedHeaders {
+            if low.contains(h.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+                matched += 1
+            } else {
+                missing.append(h)
+            }
+        }
+        return (matched, missing)
+    }
+
     private static func asDate(_ v: String) -> String {
         let s = v.trimmingCharacters(in: .whitespaces)
         if s.isEmpty { return "" }

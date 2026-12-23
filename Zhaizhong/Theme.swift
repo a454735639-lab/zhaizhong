@@ -112,6 +112,21 @@ extension View {
             self
         }
     }
+
+    /// 列表行专用表面：只保留底色 + 描边，**不叠 material / compositingGroup / shadow**。
+    ///
+    /// 列表里每一行都挂 `.ultraThinMaterial`（对背景做实时模糊采样）+
+    /// `.compositingGroup()`（强制离屏合成）+ `.shadow`（再一层离屏模糊），
+    /// 是最典型的 iOS 滚动掉帧写法 —— 行数随数据增长，而一屏就有十几行。
+    /// 真正的玻璃留给顶栏、统计条、详情 hero 这些数量固定、不随滚动复制的元素。
+    ///
+    /// 玻璃关闭时，本方法与 `glassSurface` 的实色分支完全等价。
+    func rowSurface(radius: CGFloat = 16) -> some View {
+        self
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Theme.glass ? Theme.glassRim : Theme.line, lineWidth: 1))
+    }
 }
 
 // MARK: - 状态点 / 快筛 chips
@@ -239,7 +254,7 @@ struct FeedRow: View {
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 12)
-        .glassSurface(radius: 16)
+        .rowSurface(radius: 16)
     }
 }
 
