@@ -181,7 +181,10 @@ enum ImportParser {
     }
 
     private static func isDateColumn(_ headers: [String], _ i: Int) -> Bool {
-        guard i < headers.count else { return true }
+        // i 来自 resolveColumns 的 map：列在表里不存在时是 -1。
+        // 只判上界会让 headers[-1] 触发数组越界直接崩进程 ——
+        // 触发条件：表头命中 >= 6 个核心列名（trustHeader），但缺「进件时间」或「结清日期」列。
+        guard i >= 0, i < headers.count else { return true }
         let h = headers[i]
         return h.isEmpty || h.contains("时间") || h.contains("日期")
     }

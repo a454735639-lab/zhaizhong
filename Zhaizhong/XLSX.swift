@@ -209,6 +209,9 @@ private final class SheetParser: NSObject, XMLParserDelegate {
         case "row":
             row = []
             rowIndex = Int(a["r"] ?? "") ?? (rowIndex + 1)
+            // col 必须每行归零：Excel 总会写 r="A1"，但 LibreOffice / 手写 XML 的单元格
+            // 可能省略 r，此时靠 col += 1 递推。不归零会让上一行的末列把下一行整体右移。
+            col = -1
         case "c":
             if let ref = a["r"] { col = XLSX.columnIndex(ref) } else { col += 1 }
             cellType = a["t"] ?? ""

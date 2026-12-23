@@ -853,9 +853,10 @@ struct RegionStatsView: View {
                     if let top = stats.first {
                         Section("最大区域 · 点按查看") {
                             Button {
+                                // 先统一清掉（含搜索词，并经 queryEpoch 同步清空搜索框），
+                                // 否则用户的搜索词会和区域筛选叠加，列表莫名只剩几条。
+                                store.clearFilters()
                                 store.regionFilter = [top.region]
-                                store.statusFilter = []
-                                store.onlyAnomaly = false
                                 store.tab = 0
                             } label: {
                                 HStack(spacing: 9) {
